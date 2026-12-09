@@ -11,6 +11,7 @@ rust-version = "1.88"
 [workspace.dependencies]
 miette = "7.6"
 thiserror = "2.0"
+imagequant = "4.4"
 
 [profile.release]
 lto = "fat"

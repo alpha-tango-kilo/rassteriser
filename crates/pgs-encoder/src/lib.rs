@@ -6,10 +6,18 @@
 //! presentation composition (PCS) saying what is on screen, window
 //! definitions (WDS), a palette (PDS), run-length encoded objects (ODS) and an
 //! END marker. [`segment`] serialises those and [`rle`] encodes object
-//! bitmaps.
+//! bitmaps. Objects use palettes of up to 255 limited-range YCbCr colours:
+//! [`quantize()`] reduces RGBA images to a palette and [`color`] converts the
+//! palette.
 
+pub mod color;
 pub mod error;
+pub mod image;
+pub mod quantize;
 pub mod rle;
 pub mod segment;
 
+pub use color::ColorMatrix;
 pub use error::{Error, Result};
+pub use image::{IndexedImage, Rgba, RgbaImage};
+pub use quantize::{QuantizeOptions, quantize};

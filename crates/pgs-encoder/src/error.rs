@@ -32,6 +32,11 @@ pub enum Error {
         len: usize,
     },
 
+    /// libimagequant failed to build or apply a palette.
+    #[error("failed to reduce an image to a palette")]
+    #[diagnostic(code(pgs::quantize))]
+    Quantize(#[from] imagequant::Error),
+
     /// Writing the stream failed.
     #[error("failed to write PGS stream")]
     #[diagnostic(code(pgs::io))]
