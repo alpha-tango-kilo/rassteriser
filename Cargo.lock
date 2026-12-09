@@ -28,9 +28,12 @@ name = "ass2pgs"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "libass-sys",
+ "log",
  "matroska",
  "matroska-demuxer",
  "miette",
+ "pgs-encoder",
  "tempfile",
  "thiserror",
 ]

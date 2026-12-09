@@ -8,9 +8,12 @@ rust-version.workspace = true
 
 [dependencies]
 flate2.workspace = true
+libass-sys.workspace = true
+log.workspace = true
 matroska.workspace = true
 matroska-demuxer.workspace = true
 miette.workspace = true
+pgs-encoder.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

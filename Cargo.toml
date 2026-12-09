@@ -11,9 +11,12 @@ rust-version = "1.88"
 [workspace.dependencies]
 flate2 = "1.1"
 imagequant = "4.4"
+libass-sys = { path = "crates/libass-sys" }
+log = "0.4"
 matroska = { version = "0.30", default-features = false }
 matroska-demuxer = "0.8"
 miette = "7.6"
+pgs-encoder = { path = "crates/pgs-encoder" }
 tempfile = "3.27"
 thiserror = "2.0"
 

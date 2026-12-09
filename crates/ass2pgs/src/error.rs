@@ -63,4 +63,23 @@ pub enum Error {
         /// The decompressor's error.
         source: std::io::Error,
     },
+
+    /// libass couldn't allocate one of its objects.
+    #[error("libass failed to create a {what}")]
+    #[diagnostic(code(ass2pgs::libass_init))]
+    LibassInit {
+        /// The object: "library", "renderer" or "track".
+        what: &'static str,
+    },
+
+    /// Data passed to libass was larger than its `int` size parameters
+    /// allow.
+    #[error("{what} is {len} bytes, more than libass accepts")]
+    #[diagnostic(code(ass2pgs::libass_input_too_large))]
+    LibassInputTooLarge {
+        /// What the data was, such as "font".
+        what: &'static str,
+        /// Its length in bytes.
+        len: usize,
+    },
 }
