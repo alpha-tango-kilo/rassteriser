@@ -1,0 +1,14 @@
+[package]
+name = "pgs-encoder"
+description = "Writer for HDMV Presentation Graphic Stream (PGS, .sup) subtitles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+miette.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
