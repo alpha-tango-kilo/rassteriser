@@ -1,0 +1,66 @@
+//! Errors raised while converting subtitles.
+
+use std::path::PathBuf;
+
+use miette::Diagnostic;
+use thiserror::Error;
+
+/// A [`Result`](std::result::Result) whose error is [`enum@Error`].
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// Something that went wrong while reading, converting or writing subtitles.
+#[derive(Debug, Error, Diagnostic)]
+pub enum Error {
+    /// The input file couldn't be opened.
+    #[error("failed to open {}", path.display())]
+    #[diagnostic(code(ass2pgs::open))]
+    Open {
+        /// The file.
+        path: PathBuf,
+        /// Why it couldn't be opened.
+        source: std::io::Error,
+    },
+
+    /// The input isn't valid Matroska, or reading it failed.
+    #[error("failed to read Matroska file {}", path.display())]
+    #[diagnostic(code(ass2pgs::demux))]
+    Demux {
+        /// The file.
+        path: PathBuf,
+        /// The demuxer's error.
+        source: matroska_demuxer::DemuxError,
+    },
+
+    /// The file's attachments couldn't be read.
+    #[error("failed to read attachments of {}", path.display())]
+    #[diagnostic(code(ass2pgs::attachments))]
+    Attachments {
+        /// The file.
+        path: PathBuf,
+        /// The parser's error.
+        source: matroska::Error,
+    },
+
+    /// A track's data is stored in a way this tool can't decode.
+    #[error("track {track} uses {what}, which is not supported")]
+    #[diagnostic(
+        code(ass2pgs::unsupported_encoding),
+        help("remux the file with mkvmerge to store the track uncompressed")
+    )]
+    UnsupportedEncoding {
+        /// The track number.
+        track: u64,
+        /// The encoding, such as "bzlib compression".
+        what: &'static str,
+    },
+
+    /// A compressed block or header couldn't be decompressed.
+    #[error("failed to decompress data of track {track}")]
+    #[diagnostic(code(ass2pgs::decompress))]
+    Decompress {
+        /// The track number.
+        track: u64,
+        /// The decompressor's error.
+        source: std::io::Error,
+    },
+}
