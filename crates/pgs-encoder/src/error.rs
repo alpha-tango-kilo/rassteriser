@@ -32,6 +32,34 @@ pub enum Error {
         len: usize,
     },
 
+    /// A picture's size differs from the video's.
+    #[error(
+        "picture is {}x{} but the video is {}x{}",
+        actual.0, actual.1, expected.0, expected.1
+    )]
+    #[diagnostic(code(pgs::canvas_size))]
+    CanvasSize {
+        /// The video size.
+        expected: (usize, usize),
+        /// The picture size.
+        actual: (usize, usize),
+    },
+
+    /// A timestamp went backwards or past the 32-bit range of PGS
+    /// timestamps.
+    #[error("timestamp {pts} (90 kHz ticks) is out of order or out of range")]
+    #[diagnostic(
+        code(pgs::timestamp),
+        help(
+            "PGS timestamps must not decrease and must be below 2^32 ticks \
+             (about 13 hours 15 minutes)"
+        )
+    )]
+    Timestamp {
+        /// The rejected timestamp.
+        pts: u64,
+    },
+
     /// libimagequant failed to build or apply a palette.
     #[error("failed to reduce an image to a palette")]
     #[diagnostic(code(pgs::quantize))]
