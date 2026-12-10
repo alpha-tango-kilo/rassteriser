@@ -59,7 +59,8 @@ pub struct ConvertOptions {
 }
 
 /// Receives progress while tracks are converted, from several threads at
-/// once. Every method does nothing by default, and `()` ignores progress.
+/// once, and can ask for the work to stop. Every method does nothing by
+/// default, and `()` ignores progress.
 pub trait Progress: Sync {
     /// Rendering of `track` has started; its last event ends at `end_ms`.
     fn start(&self, _track: &AssTrackInfo, _end_ms: u64) {}
@@ -69,6 +70,12 @@ pub trait Progress: Sync {
 
     /// `track` has been encoded.
     fn finish(&self, _track: &AssTrackInfo) {}
+
+    /// Whether to stop as soon as possible, failing with
+    /// [`Error::Cancelled`]. Checked after each picture.
+    fn is_cancelled(&self) -> bool {
+        false
+    }
 }
 
 impl Progress for () {}
@@ -142,6 +149,7 @@ impl VideoFormat {
 /// - [`Error::OutputIsInput`] if the muxed output is the input file.
 /// - [`Error::OutputExists`] if an output exists and
 ///   [`ConvertOptions::overwrite`] is off.
+/// - [`Error::Cancelled`] if `progress` asks to stop. Nothing is left behind.
 /// - Errors from reading the file, encoding, muxing or writing.
 pub fn convert(
     input: &Path,
@@ -245,7 +253,14 @@ pub fn convert(
         })
         .collect::<Vec<_>>();
     log::info!("muxing into {}", output.display());
-    mux(input, muxed.path(), &streams, remove_sources)?;
+    // A Ctrl-C reaches mkvmerge too, which then fails.
+    mux(input, muxed.path(), &streams, remove_sources).map_err(|error| {
+        if progress.is_cancelled() {
+            Error::Cancelled
+        } else {
+            error
+        }
+    })?;
     persist(muxed, output, options.overwrite)?;
     Ok(outputs)
 }
@@ -333,7 +348,8 @@ impl TrackInput<'_> {
 ///
 /// # Errors
 ///
-/// libass errors, or [`Error::Encode`] if encoding or writing fails.
+/// libass errors, [`Error::Encode`] if encoding or writing fails, or
+/// [`Error::Cancelled`] if `progress` asks to stop.
 pub fn encode_track<W: Write>(
     input: &TrackInput<'_>,
     format: &VideoFormat,
@@ -378,6 +394,9 @@ pub fn encode_track<W: Write>(
         source,
     };
     for raster in timeline {
+        if progress.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
         encoder
             .push(raster.pts(), raster.image.as_ref())
             .map_err(encode_error)?;
@@ -622,6 +641,43 @@ Dialogue: 0,0:00:02.00,0:00:03.00,Default,,0,0,0,,World
         let error =
             convert(&input, &info, &tracks, &onto_input, &()).unwrap_err();
         assert!(matches!(error, Error::OutputIsInput { .. }), "{error:?}");
+    }
+
+    /// Asks to stop once the first picture has been encoded.
+    #[derive(Default)]
+    struct CancelAfterFirst(std::sync::atomic::AtomicBool);
+
+    impl Progress for CancelAfterFirst {
+        fn advance(&self, _track: &AssTrackInfo, _position_ms: u64) {
+            self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+
+        fn is_cancelled(&self) -> bool {
+            self.0.load(std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+
+    #[test]
+    #[ignore = "needs ffmpeg and mkvmerge; run with --include-ignored"]
+    fn cancelling_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = fixture(dir.path());
+        let info = probe(&input).unwrap();
+        let tracks = info.ass_tracks.iter().collect::<Vec<_>>();
+        let before = fs::read_dir(dir.path()).unwrap().count();
+        for mode in [OutputMode::Sidecar, OutputMode::Add {
+            output: dir.path().join("out.mkv"),
+        }] {
+            let options = ConvertOptions {
+                mode,
+                ..ConvertOptions::default()
+            };
+            let progress = CancelAfterFirst::default();
+            let error = convert(&input, &info, &tracks, &options, &progress)
+                .unwrap_err();
+            assert!(matches!(error, Error::Cancelled), "{error:?}");
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), before);
+        }
     }
 
     #[test]

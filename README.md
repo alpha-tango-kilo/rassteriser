@@ -98,6 +98,8 @@ only play PGS that is embedded in the MKV. Use `add` or `replace` for those.
 - `--dither LEVEL` (0.0–1.0, default 0): dithering applied when reducing each
   picture to a 255-colour palette. Dithering can smooth gradients but makes the
   stream larger.
+- Ctrl-C stops cleanly, removing any partly written output; press it twice to
+  quit at once instead.
 - `-v` / `-vv`: more logging. Warnings, such as libass falling back to another
   font, are always shown; `-v` adds details and `-vv` debugging output,
   including which font libass picked for each style.

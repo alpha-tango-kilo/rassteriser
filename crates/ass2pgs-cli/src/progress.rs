@@ -1,11 +1,32 @@
-//! Progress bars for tracks being rendered.
+//! Progress bars for tracks being rendered, and stopping on Ctrl-C.
 
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use ass2pgs::{mkv::AssTrackInfo, pipeline::Progress};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 
 use crate::select;
+
+/// Set when the user asks to stop, by Ctrl-C or a termination signal.
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+/// Stop cleanly on the first Ctrl-C (or SIGTERM or SIGHUP), so temporary
+/// files are removed, and at once on the second.
+pub fn handle_interrupts() {
+    let result = ctrlc::set_handler(|| {
+        if CANCELLED.swap(true, Ordering::Relaxed) {
+            std::process::exit(130);
+        }
+        log::warn!("stopping; press Ctrl-C again to quit at once");
+    });
+    if let Err(error) = result {
+        log::warn!("Ctrl-C won't clean up temporary files: {error}");
+    }
+}
 
 /// A progress bar per track, measured in milliseconds of the track.
 pub struct Bars {
@@ -49,5 +70,9 @@ impl Progress for Bars {
         let bar = &self.bars[&track.number];
         bar.set_position(bar.length().unwrap_or_default());
         bar.finish_with_message("done");
+    }
+
+    fn is_cancelled(&self) -> bool {
+        CANCELLED.load(Ordering::Relaxed)
     }
 }

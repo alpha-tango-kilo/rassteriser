@@ -154,6 +154,11 @@ pub enum Error {
         source: png::EncodingError,
     },
 
+    /// The work was stopped on request, such as by Ctrl-C.
+    #[error("cancelled")]
+    #[diagnostic(code(ass2pgs::cancelled))]
+    Cancelled,
+
     /// The output would replace the input.
     #[error("the output {} is the input file", path.display())]
     #[diagnostic(code(ass2pgs::output_is_input))]

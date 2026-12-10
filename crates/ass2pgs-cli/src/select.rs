@@ -4,7 +4,7 @@ use std::io::{IsTerminal, stderr, stdin};
 
 use ass2pgs::{lang::is_english, mkv::AssTrackInfo};
 use dialoguer::{MultiSelect, Select, theme::ColorfulTheme};
-use miette::{IntoDiagnostic, Result, bail, miette};
+use miette::{Report, Result, bail, miette};
 
 /// How tracks were chosen on the command line.
 #[derive(Debug, clap::Args)]
@@ -75,7 +75,7 @@ pub fn choose<'a>(
         .items(&labels)
         .defaults(&english)
         .interact()
-        .into_diagnostic()?;
+        .map_err(picker_error)?;
     if picked.is_empty() {
         bail!("no tracks were selected");
     }
@@ -116,13 +116,25 @@ pub fn choose_one(
         .items(&labels)
         .default(first_english.unwrap_or(0))
         .interact()
-        .into_diagnostic()?;
+        .map_err(picker_error)?;
     Ok(&tracks[picked])
 }
 
 /// Whether there's a terminal to show a picker on.
 fn interactive() -> bool {
     stdin().is_terminal() && stderr().is_terminal()
+}
+
+/// A picker failure, or [`Cancelled`](ass2pgs::Error::Cancelled) when
+/// Ctrl-C interrupted it.
+fn picker_error(error: dialoguer::Error) -> Report {
+    let dialoguer::Error::IO(error) = error;
+    match error.kind() {
+        std::io::ErrorKind::Interrupted => {
+            Report::new(ass2pgs::Error::Cancelled)
+        },
+        _ => miette!("the track picker failed: {error}"),
+    }
 }
 
 /// The track with Matroska track `number`.

@@ -15,6 +15,7 @@ doc = false
 [dependencies]
 ass2pgs.workspace = true
 clap.workspace = true
+ctrlc.workspace = true
 dialoguer.workspace = true
 env_logger.workspace = true
 indicatif.workspace = true

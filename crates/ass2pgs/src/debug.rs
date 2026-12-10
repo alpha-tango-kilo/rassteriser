@@ -59,6 +59,8 @@ pub struct DumpSummary {
 /// - [`Error::NoVideo`] if the file has no video track.
 /// - [`Error::OutputNotEmpty`] if `out_dir` has files in it and
 ///   [`DumpOptions::overwrite`] is off.
+/// - [`Error::Cancelled`] if `progress` asks to stop. Images already written
+///   are kept, but there is no index.
 /// - Errors from reading the file, rendering, or writing the images.
 pub fn dump_renders(
     input: &Path,
@@ -108,6 +110,9 @@ pub fn dump_renders(
     let mut summary = DumpSummary::default();
     let mut index = String::from("sequence\ttime\tframe\tpicture\n");
     for (sequence, raster) in (1..).zip(timeline) {
+        if progress.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
         let picture = match &raster.image {
             Some(image) => {
                 summary.pictures += 1;

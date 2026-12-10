@@ -5,6 +5,8 @@ mod progress;
 mod render;
 mod select;
 
+use std::process::ExitCode;
+
 use clap::{ArgAction, Parser, Subcommand};
 use indicatif::MultiProgress;
 use indicatif_log_bridge::LogWrapper;
@@ -29,13 +31,31 @@ enum Command {
     Render(render::Args),
 }
 
-fn main() -> miette::Result<()> {
+fn main() -> ExitCode {
     let cli = Cli::parse();
     let progress = MultiProgress::new();
     init_logging(cli.verbose, &progress);
-    match cli.command {
+    progress::handle_interrupts();
+    let result = match cli.command {
         Command::Convert(args) => convert::run(&args, &progress),
         Command::Render(args) => render::run(&args, &progress),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(report) => {
+            let cancelled = matches!(
+                report.downcast_ref::<ass2pgs::Error>(),
+                Some(ass2pgs::Error::Cancelled)
+            );
+            if cancelled {
+                eprintln!("Cancelled");
+                // The usual status for a program stopped by Ctrl-C.
+                ExitCode::from(130)
+            } else {
+                eprintln!("{report:?}");
+                ExitCode::FAILURE
+            }
+        },
     }
 }
 
