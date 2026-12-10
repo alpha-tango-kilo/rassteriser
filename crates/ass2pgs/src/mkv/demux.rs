@@ -93,6 +93,30 @@ pub struct AssTrackInfo {
 }
 
 impl AssTrackInfo {
+    /// A track with no header or encodings, for tests elsewhere in the
+    /// crate.
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        number: u64,
+        language: &str,
+        language_bcp47: Option<&str>,
+        name: Option<&str>,
+        default: bool,
+        forced: bool,
+    ) -> Self {
+        Self {
+            number,
+            uid: number,
+            language: language.to_owned(),
+            language_bcp47: language_bcp47.map(str::to_owned),
+            name: name.map(str::to_owned),
+            default,
+            forced,
+            codec_private: Vec::new(),
+            encodings: Vec::new(),
+        }
+    }
+
     /// The script header (CodecPrivate): everything in the ASS file before
     /// the events.
     ///
@@ -426,9 +450,8 @@ Dialogue: 0,0:00:01.00,0:00:03.50,Default,,0,0,0,,Hello
 Dialogue: 1,0:00:02.00,0:00:04.00,Default,,0,0,0,,World
 ";
 
-    /// Build a Matroska file with two ASS tracks and a font attachment, or
-    /// return `None` if mkvmerge isn't installed.
-    fn fixture(dir: &Path) -> Option<std::path::PathBuf> {
+    /// Build a Matroska file with two ASS tracks and a font attachment.
+    fn fixture(dir: &Path) -> std::path::PathBuf {
         let script = dir.join("subs.ass");
         std::fs::write(&script, SCRIPT).unwrap();
         let font = dir.join("Font.ttf");
@@ -456,18 +479,16 @@ Dialogue: 1,0:00:02.00,0:00:04.00,Default,,0,0,0,,World
             .args(["--attachment-mime-type", "image/jpeg", "--attach-file"])
             .arg(&cover)
             .status()
-            .ok()?;
+            .expect("mkvmerge should be installed to run this test");
         assert!(status.success(), "mkvmerge failed");
-        Some(output)
+        output
     }
 
     #[test]
+    #[ignore = "needs mkvmerge; run with --include-ignored"]
     fn reads_mkvmerge_output() {
         let dir = tempfile::tempdir().unwrap();
-        let Some(path) = fixture(dir.path()) else {
-            eprintln!("skipping: mkvmerge not found");
-            return;
-        };
+        let path = fixture(dir.path());
 
         let info = probe(&path).unwrap();
         assert_eq!(info.video, None);

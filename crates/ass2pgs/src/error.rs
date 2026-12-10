@@ -72,6 +72,67 @@ pub enum Error {
         what: &'static str,
     },
 
+    /// The input has no video track to take the canvas size from.
+    #[error("{} has no video track", path.display())]
+    #[diagnostic(
+        code(ass2pgs::no_video),
+        help("subtitles are drawn at the video's resolution and frame rate")
+    )]
+    NoVideo {
+        /// The file.
+        path: PathBuf,
+    },
+
+    /// The video is too large for a PGS stream.
+    #[error("the video is {width}×{height}, larger than PGS supports")]
+    #[diagnostic(code(ass2pgs::video_size))]
+    VideoSize {
+        /// Width in pixels.
+        width: u32,
+        /// Height in pixels.
+        height: u32,
+    },
+
+    /// A frame rate that isn't a positive number.
+    #[error("{fps} is not a valid frame rate")]
+    #[diagnostic(code(ass2pgs::fps))]
+    Fps {
+        /// The rate given.
+        fps: f64,
+    },
+
+    /// An output file exists and overwriting wasn't allowed.
+    #[error("{} already exists", path.display())]
+    #[diagnostic(
+        code(ass2pgs::output_exists),
+        help("remove it, or allow overwriting (--force)")
+    )]
+    OutputExists {
+        /// The file.
+        path: PathBuf,
+    },
+
+    /// Encoding or writing a track's PGS stream failed.
+    #[error("failed to encode track {track} as PGS")]
+    #[diagnostic(code(ass2pgs::encode))]
+    Encode {
+        /// The track number.
+        track: u64,
+        /// The encoder's error.
+        #[diagnostic_source]
+        source: pgs_encoder::Error,
+    },
+
+    /// An output file couldn't be created or written.
+    #[error("failed to write {}", path.display())]
+    #[diagnostic(code(ass2pgs::write))]
+    Write {
+        /// The file.
+        path: PathBuf,
+        /// Why it failed.
+        source: std::io::Error,
+    },
+
     /// Data passed to libass was larger than its `int` size parameters
     /// allow.
     #[error("{what} is {len} bytes, more than libass accepts")]

@@ -26,6 +26,9 @@ Early development; this README describes the intended behaviour.
 - A recent stable Rust toolchain. Formatting uses nightly rustfmt:
   `cargo +nightly fmt`.
 
+Tests that build Matroska files need ffmpeg or mkvmerge, so they are ignored
+by default. Run everything with `cargo test -- --include-ignored`.
+
 ## Installing
 
 ```sh

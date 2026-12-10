@@ -14,10 +14,8 @@ matroska.workspace = true
 matroska-demuxer.workspace = true
 miette.workspace = true
 pgs-encoder.workspace = true
-thiserror.workspace = true
-
-[dev-dependencies]
 tempfile.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true
