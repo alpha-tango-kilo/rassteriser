@@ -16,8 +16,8 @@ use tempfile::NamedTempFile;
 use crate::{
     Error, Result,
     mkv::{
-        AssTrackInfo, Font, MkvInfo, SubtitleBlock, VideoInfo, read_blocks,
-        read_fonts,
+        AssTrackInfo, Font, MkvInfo, MuxTrack, SubtitleBlock, VideoInfo, mux,
+        read_blocks, read_fonts,
     },
     render::{Library, Renderer, RendererConfig, Track},
     sidecar::sidecar_paths,
@@ -31,6 +31,18 @@ pub enum OutputMode {
     /// [`sidecar_paths`].
     #[default]
     Sidecar,
+    /// A copy of the input at `output`, with the PGS tracks added after its
+    /// tracks, in the order of their ASS sources. Needs mkvmerge.
+    Add {
+        /// The new Matroska file, such as
+        /// [`default_mux_output`](crate::mkv::default_mux_output).
+        output: PathBuf,
+    },
+    /// Like [`Add`](Self::Add), but without the converted ASS tracks.
+    Replace {
+        /// The new Matroska file.
+        output: PathBuf,
+    },
 }
 
 /// How to convert.
@@ -117,18 +129,20 @@ impl VideoFormat {
 }
 
 /// Convert `tracks` of the Matroska file at `input`, described by `info`,
-/// and return the files written, in the order of `tracks`.
+/// and return the files written: one sidecar per track, in the order of
+/// `tracks`, or the one muxed file.
 ///
 /// Tracks are rendered in parallel, one thread each. Output is written to
-/// temporary files that are moved into place only once every track has
-/// succeeded.
+/// temporary files next to its destination, and moved into place only once
+/// everything has succeeded. The input is never modified.
 ///
 /// # Errors
 ///
 /// - [`Error::NoVideo`] if the file has no video track.
+/// - [`Error::OutputIsInput`] if the muxed output is the input file.
 /// - [`Error::OutputExists`] if an output exists and
 ///   [`ConvertOptions::overwrite`] is off.
-/// - Errors from reading the file, encoding or writing.
+/// - Errors from reading the file, encoding, muxing or writing.
 pub fn convert(
     input: &Path,
     info: &MkvInfo,
@@ -140,8 +154,21 @@ pub fn convert(
         path: input.to_owned(),
     })?;
     let format = VideoFormat::new(video, options.fps)?;
-    let outputs = match options.mode {
+    let outputs = match &options.mode {
         OutputMode::Sidecar => sidecar_paths(input, tracks),
+        OutputMode::Add { output } | OutputMode::Replace { output } => {
+            if output.exists() && same_file(input, output) {
+                return Err(Error::OutputIsInput {
+                    path: output.clone(),
+                });
+            }
+            vec![output.clone()]
+        },
+    };
+    // Where each track's stream is written to first.
+    let staging = match &options.mode {
+        OutputMode::Sidecar => outputs.iter().collect::<Vec<_>>(),
+        _ => vec![&outputs[0]; tracks.len()],
     };
     if !options.overwrite
         && let Some(path) = outputs.iter().find(|path| path.exists())
@@ -161,7 +188,7 @@ pub fn convert(
         let handles = tracks
             .iter()
             .zip(&headers)
-            .zip(&outputs)
+            .zip(staging)
             .map(|((&track, header), output)| {
                 let blocks = blocks.remove(&track.number).unwrap_or_default();
                 let fonts = &fonts;
@@ -181,7 +208,7 @@ pub fn convert(
                         progress,
                     )?;
                     writer.into_inner().map_err(|error| Error::Write {
-                        path: output.clone(),
+                        path: output.to_owned(),
                         source: error.into_error(),
                     })
                 })
@@ -197,23 +224,58 @@ pub fn convert(
             .collect::<Result<Vec<_>>>()
     })?;
 
-    for (file, output) in encoded.into_iter().zip(&outputs) {
-        let persisted = if options.overwrite {
-            file.persist(output)
-        } else {
-            file.persist_noclobber(output)
-        };
-        persisted.map_err(|error| match error.error.kind() {
+    let remove_sources = match &options.mode {
+        OutputMode::Sidecar => {
+            for (file, output) in encoded.into_iter().zip(&outputs) {
+                persist(file, output, options.overwrite)?;
+            }
+            return Ok(outputs);
+        },
+        OutputMode::Add { .. } => false,
+        OutputMode::Replace { .. } => true,
+    };
+    let output = &outputs[0];
+    let muxed = temporary_file(output)?;
+    let streams = tracks
+        .iter()
+        .zip(&encoded)
+        .map(|(&source, file)| MuxTrack {
+            source,
+            sup: file.path(),
+        })
+        .collect::<Vec<_>>();
+    log::info!("muxing into {}", output.display());
+    mux(input, muxed.path(), &streams, remove_sources)?;
+    persist(muxed, output, options.overwrite)?;
+    Ok(outputs)
+}
+
+/// Move a finished temporary file to `output`.
+fn persist(file: NamedTempFile, output: &Path, overwrite: bool) -> Result<()> {
+    let persisted = if overwrite {
+        file.persist(output)
+    } else {
+        file.persist_noclobber(output)
+    };
+    persisted
+        .map(drop)
+        .map_err(|error| match error.error.kind() {
             std::io::ErrorKind::AlreadyExists => Error::OutputExists {
-                path: output.clone(),
+                path: output.to_owned(),
             },
             _ => Error::Write {
-                path: output.clone(),
+                path: output.to_owned(),
                 source: error.error,
             },
-        })?;
+        })
+}
+
+/// Whether two existing paths name the same file.
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
     }
-    Ok(outputs)
 }
 
 /// Everything read from the file for one track.
@@ -433,6 +495,101 @@ Dialogue: 0,0:00:02.00,0:00:03.00,Default,,0,0,0,,World
             ..options
         };
         convert(&input, &info, &tracks, &overwrite, &()).unwrap();
+    }
+
+    /// (codec, language, name, forced) of each track `mkvmerge -J` lists.
+    fn identify(path: &Path) -> Vec<(String, String, String, bool)> {
+        let output = Command::new("mkvmerge").arg("-J").arg(path).output();
+        let output = output.expect("mkvmerge should be installed");
+        let json: serde_json::Value =
+            serde_json::from_slice(&output.stdout).unwrap();
+        json["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|track| {
+                let properties = &track["properties"];
+                let text = |key: &str| {
+                    properties[key].as_str().unwrap_or_default().to_owned()
+                };
+                (
+                    track["codec"].as_str().unwrap().to_owned(),
+                    text("language"),
+                    text("track_name"),
+                    properties["forced_track"].as_bool().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "needs ffmpeg and mkvmerge; run with --include-ignored"]
+    fn muxes_into_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = fixture(dir.path());
+        let info = probe(&input).unwrap();
+        let [english_ass, japanese_ass] = [0, 1].map(|i| &info.ass_tracks[i]);
+        let output = crate::mkv::default_mux_output(&input);
+        let row = |codec: &str, language: &str, name: &str, forced| {
+            (
+                codec.to_owned(),
+                language.to_owned(),
+                name.to_owned(),
+                forced,
+            )
+        };
+        let video = row("V_FFV1", "und", "", false);
+        let english = row("SubStationAlpha", "eng", "Signs & Songs", true);
+        let japanese = row("SubStationAlpha", "jpn", "", false);
+        let english_pgs = row("HDMV PGS", "eng", "Signs & Songs", true);
+        let japanese_pgs = row("HDMV PGS", "jpn", "", false);
+
+        let add = ConvertOptions {
+            mode: OutputMode::Add {
+                output: output.clone(),
+            },
+            ..ConvertOptions::default()
+        };
+        // Both tracks, given in reverse: the PGS tracks still follow the
+        // file's order.
+        let tracks = [japanese_ass, english_ass];
+        let written = convert(&input, &info, &tracks, &add, &()).unwrap();
+        assert_eq!(written, std::slice::from_ref(&output));
+        assert_eq!(identify(&output), [
+            video.clone(),
+            english.clone(),
+            japanese,
+            english_pgs,
+            japanese_pgs.clone(),
+        ]);
+
+        let error = convert(&input, &info, &tracks, &add, &()).unwrap_err();
+        assert!(matches!(error, Error::OutputExists { .. }), "{error:?}");
+
+        let replace = ConvertOptions {
+            mode: OutputMode::Replace {
+                output: output.clone(),
+            },
+            overwrite: true,
+            ..ConvertOptions::default()
+        };
+        // Only the Japanese track: the English one stays ASS.
+        let tracks = [japanese_ass];
+        convert(&input, &info, &tracks, &replace, &()).unwrap();
+        assert_eq!(identify(&output), [video, english, japanese_pgs]);
+        // Only the input and the muxed copy are left.
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
+
+        let onto_input = ConvertOptions {
+            mode: OutputMode::Add {
+                output: input.clone(),
+            },
+            overwrite: true,
+            ..ConvertOptions::default()
+        };
+        let error =
+            convert(&input, &info, &tracks, &onto_input, &()).unwrap_err();
+        assert!(matches!(error, Error::OutputIsInput { .. }), "{error:?}");
     }
 
     #[test]

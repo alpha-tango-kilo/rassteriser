@@ -133,6 +133,49 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    /// The output would replace the input.
+    #[error("the output {} is the input file", path.display())]
+    #[diagnostic(code(ass2pgs::output_is_input))]
+    OutputIsInput {
+        /// The file.
+        path: PathBuf,
+    },
+
+    /// mkvmerge isn't installed.
+    #[error("mkvmerge was not found")]
+    #[diagnostic(
+        code(ass2pgs::mkvmerge_not_found),
+        help(
+            "install MKVToolNix, or write sidecar files instead, which don't \
+             need it"
+        )
+    )]
+    MkvmergeNotFound,
+
+    /// mkvmerge failed.
+    #[error("mkvmerge failed: {message}")]
+    #[diagnostic(code(ass2pgs::mkvmerge))]
+    Mkvmerge {
+        /// What mkvmerge reported.
+        message: String,
+    },
+
+    /// mkvmerge's track list couldn't be read.
+    #[error("failed to read mkvmerge's track list")]
+    #[diagnostic(code(ass2pgs::mkvmerge_output))]
+    MkvmergeOutput {
+        /// The parser's error.
+        source: serde_json::Error,
+    },
+
+    /// mkvmerge doesn't list a track found when probing the file.
+    #[error("mkvmerge does not list track {track}")]
+    #[diagnostic(code(ass2pgs::track_not_found))]
+    TrackNotFound {
+        /// The track number.
+        track: u64,
+    },
+
     /// Data passed to libass was larger than its `int` size parameters
     /// allow.
     #[error("{what} is {len} bytes, more than libass accepts")]

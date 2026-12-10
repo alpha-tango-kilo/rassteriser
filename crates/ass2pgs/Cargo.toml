@@ -14,6 +14,8 @@ matroska.workspace = true
 matroska-demuxer.workspace = true
 miette.workspace = true
 pgs-encoder.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 

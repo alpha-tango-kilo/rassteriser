@@ -50,12 +50,14 @@ Converts the selected ASS tracks of `INPUT` to PGS.
 | Mode | Result |
 |---|---|
 | `sidecar` (default) | Writes one standalone `.sup` file per track, named after the video, next to `INPUT`. |
-| `add` | Writes a new MKV with each PGS track placed right after the ASS track it was made from. |
+| `add` | Writes a new MKV with the PGS tracks added after the existing tracks, in the same order as their ASS tracks. |
 | `replace` | Like `add`, but the converted ASS tracks are removed. |
 
 For `add` and `replace`, `-o` sets the output file. It defaults to
 `<stem>.pgs.mkv` next to the input. The original file is never modified. Each
-PGS track copies its source track's language, name and default/forced flags.
+PGS track copies its source track's language, name and forced flag. It is
+marked default only in `replace` mode, when it takes the place of a default
+track; an added track or a sidecar file is never the default.
 
 #### Sidecar naming
 
@@ -63,7 +65,7 @@ Sidecar files follow the naming that Jellyfin (and most other media servers)
 pick up automatically:
 
 ```text
-<video stem>.<language>[.<track name>][.default][.forced].sup
+<video stem>.<language>[.<track name>][.forced].sup
 ```
 
 For example, track 3 of `Show - 01.mkv`, in English, named "Signs & Songs" and

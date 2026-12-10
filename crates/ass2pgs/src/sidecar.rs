@@ -8,13 +8,16 @@ use std::{
 use crate::mkv::AssTrackInfo;
 
 /// The sidecar file for each of `tracks`, next to the video at `input`:
-/// `<stem>.<language>[.<name>][.default][.forced].sup`.
+/// `<stem>.<language>[.<name>][.forced].sup`.
 ///
 /// This is the naming Jellyfin, Plex and Kodi recognise. The language is
 /// the BCP 47 tag's primary language when there is one, such as `en` for
 /// `en-GB`, and the ISO 639-2 code otherwise. The track name is turned into
 /// a lowercase slug. Tracks that would share a file name get
-/// `.track<number>` added before the flags.
+/// `.track<number>` added before the flag.
+///
+/// The forced flag is copied, but never the default flag: the source track
+/// stays in the video, and only one track should be the default.
 #[must_use]
 pub fn sidecar_paths(input: &Path, tracks: &[&AssTrackInfo]) -> Vec<PathBuf> {
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();
@@ -34,18 +37,19 @@ pub fn sidecar_paths(input: &Path, tracks: &[&AssTrackInfo]) -> Vec<PathBuf> {
 
     let mut counts = HashMap::<_, usize>::new();
     for (base, track) in bases.iter().zip(tracks) {
-        *counts.entry((base, flags(track))).or_default() += 1;
+        *counts.entry((base, track.forced)).or_default() += 1;
     }
     bases
         .iter()
         .zip(tracks)
         .map(|(base, track)| {
-            let flags = flags(track);
             let mut name = base.clone();
-            if counts[&(base, flags)] > 1 {
+            if counts[&(base, track.forced)] > 1 {
                 name.push_str(&format!(".track{}", track.number));
             }
-            name.push_str(flags);
+            if track.forced {
+                name.push_str(".forced");
+            }
             name.push_str(".sup");
             input.with_file_name(name)
         })
@@ -61,16 +65,6 @@ fn language(track: &AssTrackInfo) -> String {
     match code {
         "" => "und".to_owned(),
         code => code.to_ascii_lowercase(),
-    }
-}
-
-/// The flag suffix, which players read as track flags.
-fn flags(track: &AssTrackInfo) -> &'static str {
-    match (track.default, track.forced) {
-        (false, false) => "",
-        (true, false) => ".default",
-        (false, true) => ".forced",
-        (true, true) => ".default.forced",
     }
 }
 
@@ -130,9 +124,9 @@ mod tests {
             track(5, "", None, None, (false, false)),
         ];
         assert_eq!(names(&tracks), [
-            "Show - 01.en.default.sup",
+            "Show - 01.en.sup",
             "Show - 01.jpn.sup",
-            "Show - 01.de.deutsch-übersetzt.default.forced.sup",
+            "Show - 01.de.deutsch-übersetzt.forced.sup",
             "Show - 01.und.sup",
         ]);
     }
