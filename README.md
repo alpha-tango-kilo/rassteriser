@@ -13,7 +13,9 @@ good ASS player. It then encodes the pictures as PGS.
 
 ## Status
 
-Early development; this README describes the intended behaviour.
+Everything described here is implemented and covered by tests on generated
+files, but has had little use on real-world releases yet. Please report
+subtitles that render differently from a good ASS player.
 
 ## Prerequisites
 
@@ -96,8 +98,9 @@ only play PGS that is embedded in the MKV. Use `add` or `replace` for those.
 - `--dither LEVEL` (0.0–1.0, default 0): dithering applied when reducing each
   picture to a 255-colour palette. Dithering can smooth gradients but makes the
   stream larger.
-- `-v` / `-vv`: more logging, including libass messages such as font fallback
-  warnings.
+- `-v` / `-vv`: more logging. Warnings, such as libass falling back to another
+  font, are always shown; `-v` adds details and `-vv` debugging output,
+  including which font libass picked for each style.
 
 ### `ass2pgs render` (debugging)
 
