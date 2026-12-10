@@ -9,6 +9,7 @@
 
 pub mod debug;
 pub mod error;
+pub mod fonts;
 pub mod lang;
 pub mod mkv;
 pub mod pipeline;

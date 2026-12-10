@@ -1,12 +1,19 @@
 //! A subtitle track parsed by libass.
 
-use std::{marker::PhantomData, ptr::NonNull, slice};
+use std::{
+    borrow::Cow,
+    collections::BTreeSet,
+    ffi::{CStr, c_char},
+    marker::PhantomData,
+    ptr::NonNull,
+    slice,
+};
 
 use libass_sys as sys;
 use pgs_encoder::ColorMatrix;
 
 use super::{Library, library::c_len};
-use crate::{Error, Result};
+use crate::{Error, Result, fonts};
 
 /// An ASS script, fed in the pieces Matroska stores it in.
 #[derive(Debug)]
@@ -93,13 +100,9 @@ impl<'lib> Track<'lib> {
     #[must_use]
     pub fn events(&self) -> Vec<EventSpan> {
         let track = self.raw();
-        let count = usize::try_from(track.n_events).unwrap_or(0);
-        if count == 0 || track.events.is_null() {
-            return Vec::new();
-        }
         // SAFETY: libass keeps `n_events` initialised events at `events`,
         // and `&self` stops them changing while the slice is alive.
-        let events = unsafe { slice::from_raw_parts(track.events, count) };
+        let events = unsafe { raw_slice(track.events, track.n_events) };
         events
             .iter()
             .map(|event| EventSpan {
@@ -107,6 +110,41 @@ impl<'lib> Track<'lib> {
                 duration_ms: event.Duration,
             })
             .collect()
+    }
+
+    /// Every font the script asks for, by [`fonts::normalise`]d name: the
+    /// font of each style, and each font an event's `\fn` tag switches to.
+    ///
+    /// This includes Arial, the font of the fallback style libass adds to
+    /// every script for events whose style is missing. A font a script asks
+    /// for may itself be missing, in which case libass picks another.
+    #[must_use]
+    pub fn font_names(&self) -> BTreeSet<String> {
+        let track = self.raw();
+        // SAFETY: libass keeps `n_styles` initialised styles at `styles`,
+        // and `&self` stops them changing while the slice is alive.
+        let styles = unsafe { raw_slice(track.styles, track.n_styles) };
+        // SAFETY: as for the styles.
+        let events = unsafe { raw_slice(track.events, track.n_events) };
+        let style_fonts = styles.iter().filter_map(|style| {
+            // SAFETY: libass keeps each style's font name null or a valid
+            // string while the style lives.
+            unsafe { c_string(style.FontName) }
+        });
+        let mut names: BTreeSet<_> =
+            style_fonts.map(|name| fonts::normalise(&name)).collect();
+        for event in events {
+            // SAFETY: as for the style's font name.
+            if let Some(text) = unsafe { c_string(event.Text) } {
+                names.extend(
+                    fonts::override_fonts(&text)
+                        .into_iter()
+                        .map(fonts::normalise),
+                );
+            }
+        }
+        names.retain(|name| !name.is_empty());
+        names
     }
 
     /// The matrix named by the script's `YCbCr Matrix` header.
@@ -137,6 +175,35 @@ impl<'lib> Track<'lib> {
         // calls that take `&mut self`.
         unsafe { self.raw.as_ref() }
     }
+}
+
+/// The `count` items at `items`, or none if it is null.
+///
+/// # Safety
+///
+/// Unless `items` is null or `count` isn't positive, `items` must point to
+/// `count` initialised items that stay unchanged for `'a`.
+unsafe fn raw_slice<'a, T>(items: *const T, count: i32) -> &'a [T] {
+    match usize::try_from(count) {
+        Ok(count) if count > 0 && !items.is_null() => {
+            // SAFETY: the caller guarantees `count` items at `items`.
+            unsafe { slice::from_raw_parts(items, count) }
+        },
+        _ => &[],
+    }
+}
+
+/// A string from libass, which is UTF-8 unless the script wasn't. `None`
+/// if it is null.
+///
+/// # Safety
+///
+/// Unless null, `string` must point to a null-terminated string that stays
+/// unchanged for `'a`.
+unsafe fn c_string<'a>(string: *const c_char) -> Option<Cow<'a, str>> {
+    // SAFETY: the caller guarantees a null-terminated string.
+    (!string.is_null())
+        .then(|| unsafe { CStr::from_ptr(string) }.to_string_lossy())
 }
 
 impl Drop for Track<'_> {
@@ -207,6 +274,72 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 duration_ms: 250
             },
         ]);
+    }
+
+    #[test]
+    fn font_names() {
+        let library = Library::new().unwrap();
+        let mut track = Track::new(&library).unwrap();
+        // A vertical font, and spaces around a name.
+        let styles = "Style: Sign,@MS \
+                      Gothic,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,\
+                      0,0,0,100,100,0,0,1,2,0,2,10,10,10,1\nStyle: Default, \
+                      Open Sans ,";
+        let header = HEADER
+            .replace("{matrix}", "")
+            .replace("Style: Default,sans-serif,", styles);
+        track.process_codec_private(header.as_bytes()).unwrap();
+        track
+            .process_chunk(b"0,0,Default,,0,0,0,,{\\fnComic Sans\\b1}Hi", 0, 10)
+            .unwrap();
+        track
+            .process_chunk(
+                b"1,0,Sign,,0,0,0,,{\\fs20\\fn COMIC SANS}x{\\fn}y",
+                0,
+                10,
+            )
+            .unwrap();
+        track
+            .process_chunk(b"2,0,Default,,0,0,0,,\\fnNotATag", 0, 10)
+            .unwrap();
+        assert_eq!(
+            track.font_names(),
+            BTreeSet::from(
+                ["arial", "comic sans", "ms gothic", "open sans"]
+                    .map(String::from)
+            )
+        );
+    }
+
+    #[test]
+    fn font_names_of_ssa() {
+        let library = Library::new().unwrap();
+        let mut track = Track::new(&library).unwrap();
+        let header = "[Script Info]
+ScriptType: v4.00
+
+[V4 Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, \
+                      TertiaryColour, BackColour, Bold, Italic, BorderStyle, \
+                      Outline, Shadow, Alignment, MarginL, MarginR, MarginV, \
+                      AlphaLevel, Encoding
+Style: Default,Times New \
+                      Roman,20,16777215,65535,65535,0,0,0,1,2,0,2,10,10,10,0,1
+
+[Events]
+Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, \
+                      Text
+";
+        track.process_codec_private(header.as_bytes()).unwrap();
+        track
+            .process_chunk(b"0,0,Default,,0,0,0,,{\\fnGaramond}Hi", 0, 10)
+            .unwrap();
+        assert_eq!(
+            track.font_names(),
+            BTreeSet::from(
+                ["arial", "garamond", "times new roman"].map(String::from)
+            )
+        );
     }
 
     #[test]
