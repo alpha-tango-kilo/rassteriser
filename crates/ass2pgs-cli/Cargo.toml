@@ -22,5 +22,9 @@ indicatif-log-bridge.workspace = true
 log.workspace = true
 miette = { workspace = true, features = ["fancy"] }
 
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true

@@ -112,6 +112,8 @@ dependencies = [
  "indicatif-log-bridge",
  "log",
  "miette",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

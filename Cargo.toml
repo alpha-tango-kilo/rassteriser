@@ -29,6 +29,12 @@ serde_json = "1.0"
 tempfile = "3.27"
 thiserror = "2.0"
 
+# Rendering and encoding are per-pixel work that is over ten times slower
+# unoptimised, which makes tests on real video crawl. Light optimisation
+# keeps the code debuggable.
+[profile.dev]
+opt-level = 1
+
 [profile.release]
 lto = "fat"
 strip = true
