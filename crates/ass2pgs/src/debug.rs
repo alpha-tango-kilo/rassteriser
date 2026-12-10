@@ -32,6 +32,10 @@ pub struct DumpOptions {
     pub quantize: QuantizeOptions,
     /// Write into a directory that already has files in it.
     pub overwrite: bool,
+    /// An RGB colour to draw the pictures over, or `None` to keep them
+    /// transparent where nothing is drawn. Palette reduction for
+    /// `quantized` happens first, so it isn't affected.
+    pub background: Option<[u8; 3]>,
 }
 
 /// What was written.
@@ -113,7 +117,7 @@ pub fn dump_renders(
                     raster.frame
                 );
                 let file = format!("{stem}.png");
-                write_png(&out_dir.join(&file), image)?;
+                write_png(&out_dir.join(&file), image, options.background)?;
                 if options.quantized {
                     let indexed = quantize(image, options.quantize).map_err(
                         |source| Error::Encode {
@@ -122,7 +126,7 @@ pub fn dump_renders(
                         },
                     )?;
                     let path = out_dir.join(format!("{stem}_pgs.png"));
-                    write_png(&path, &indexed.to_rgba())?;
+                    write_png(&path, &indexed.to_rgba(), options.background)?;
                 }
                 file
             },
@@ -174,7 +178,11 @@ fn timestamp(ms: u64, separator: char) -> String {
     format!("{hours:02}{separator}{minutes:02}{separator}{seconds:02}.{ms:03}")
 }
 
-fn write_png(path: &Path, image: &RgbaImage) -> Result<()> {
+fn write_png(
+    path: &Path,
+    image: &RgbaImage,
+    background: Option<[u8; 3]>,
+) -> Result<()> {
     let png_error = |source| Error::Png {
         path: path.to_owned(),
         source,
@@ -186,22 +194,53 @@ fn write_png(path: &Path, image: &RgbaImage) -> Result<()> {
     let width = u32::try_from(image.width).expect("canvases fit in u16");
     let height = u32::try_from(image.height).expect("canvases fit in u16");
     let mut encoder = png::Encoder::new(BufWriter::new(file), width, height);
-    encoder.set_color(png::ColorType::Rgba);
+    let (color_type, bytes) = png_pixels(image, background);
+    encoder.set_color(color_type);
     encoder.set_depth(png::BitDepth::Eight);
     // Level 9 DEFLATE with adaptive filtering: the smallest files png makes.
     encoder.set_compression(png::Compression::High);
     let mut writer = encoder.write_header().map_err(png_error)?;
-    let bytes = image
-        .pixels
-        .iter()
-        .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
-        .collect::<Vec<_>>();
     writer.write_image_data(&bytes).map_err(png_error)?;
     writer.finish().map_err(png_error)
 }
 
+/// The image as RGBA bytes, or as opaque RGB blended over `background`.
+fn png_pixels(
+    image: &RgbaImage,
+    background: Option<[u8; 3]>,
+) -> (png::ColorType, Vec<u8>) {
+    let Some(background) = background else {
+        let bytes = image
+            .pixels
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+        return (png::ColorType::Rgba, bytes);
+    };
+    let bytes = image
+        .pixels
+        .iter()
+        .flat_map(|pixel| {
+            let alpha = u16::from(pixel.a);
+            let blend = |color: u8, under: u8| {
+                let mixed =
+                    u16::from(color) * alpha + u16::from(under) * (255 - alpha);
+                u8::try_from((mixed + 127) / 255).expect("a weighted average")
+            };
+            [
+                blend(pixel.r, background[0]),
+                blend(pixel.g, background[1]),
+                blend(pixel.b, background[2]),
+            ]
+        })
+        .collect();
+    (png::ColorType::Rgb, bytes)
+}
+
 #[cfg(test)]
 mod tests {
+    use pgs_encoder::Rgba;
+
     use super::*;
     use crate::{mkv::probe, pipeline::tests::fixture};
 
@@ -293,6 +332,27 @@ mod tests {
             "0002_00-00-02.000_f50_pgs.png",
             "index.tsv"
         ]);
+    }
+
+    #[test]
+    fn backgrounds() {
+        let image = RgbaImage {
+            width: 3,
+            height: 1,
+            pixels: vec![
+                Rgba::new(0, 0, 0, 0),
+                Rgba::new(255, 255, 255, 255),
+                Rgba::new(255, 0, 0, 128),
+            ],
+        };
+        let (color_type, bytes) = png_pixels(&image, None);
+        assert_eq!(color_type, png::ColorType::Rgba);
+        assert_eq!(bytes, [0, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 128]);
+
+        let (color_type, bytes) = png_pixels(&image, Some([0, 0, 255]));
+        assert_eq!(color_type, png::ColorType::Rgb);
+        // Transparent shows the background; half-red over blue mixes.
+        assert_eq!(bytes, [0, 0, 255, 255, 255, 255, 128, 0, 127]);
     }
 
     #[test]

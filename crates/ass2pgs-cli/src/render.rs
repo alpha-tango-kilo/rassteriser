@@ -45,7 +45,17 @@ pub struct Args {
     /// The video frame rate, if the file's is missing or wrong.
     #[arg(long)]
     fps: Option<f64>,
+
+    /// What to draw the pictures over: transparent, black, white, or a hex
+    /// colour such as 1e1e2e.
+    #[arg(long, value_name = "COLOUR", default_value = "transparent",
+          value_parser = parse_background)]
+    background: Background,
 }
+
+/// A colour to draw over, or `None` for transparency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Background(Option<[u8; 3]>);
 
 pub fn run(args: &Args, progress: &MultiProgress) -> Result<()> {
     let range_ms = match (args.from, args.to) {
@@ -72,6 +82,7 @@ pub fn run(args: &Args, progress: &MultiProgress) -> Result<()> {
         fps: args.fps,
         quantized: args.quantized,
         overwrite: args.force,
+        background: args.background.0,
         ..DumpOptions::default()
     };
     let bars = Bars::new(progress, &[track]);
@@ -88,6 +99,31 @@ pub fn run(args: &Args, progress: &MultiProgress) -> Result<()> {
         out.display()
     );
     Ok(())
+}
+
+/// `transparent`, `black`, `white`, or six hex digits with an optional
+/// `#`, in any case.
+fn parse_background(text: &str) -> Result<Background, String> {
+    let color = match text.to_ascii_lowercase().as_str() {
+        "transparent" => None,
+        "black" => Some([0, 0, 0]),
+        "white" => Some([255, 255, 255]),
+        other => {
+            let hex = other.strip_prefix('#').unwrap_or(other);
+            if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(format!(
+                    "{text:?} is not transparent, black, white or a six-digit \
+                     hex colour"
+                ));
+            }
+            let channel = |at: usize| {
+                u8::from_str_radix(&hex[at..at + 2], 16)
+                    .expect("checked to be hex digits")
+            };
+            Some([channel(0), channel(2), channel(4)])
+        },
+    };
+    Ok(Background(color))
 }
 
 /// Milliseconds from `[[HH:]MM:]SS[.fff]`.
@@ -131,6 +167,23 @@ fn parse_timestamp(text: &str) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backgrounds() {
+        let cases = [
+            ("transparent", None),
+            ("Black", Some([0, 0, 0])),
+            ("WHITE", Some([255, 255, 255])),
+            ("1e1e2e", Some([0x1e, 0x1e, 0x2e])),
+            ("#FF8000", Some([0xff, 0x80, 0x00])),
+        ];
+        for (text, color) in cases {
+            assert_eq!(parse_background(text), Ok(Background(color)), "{text}");
+        }
+        for bad in ["", "red", "#fff", "12345g", "1234567", "##123456"] {
+            assert!(parse_background(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn timestamps() {

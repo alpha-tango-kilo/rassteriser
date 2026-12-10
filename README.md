@@ -103,7 +103,8 @@ only play PGS that is embedded in the MKV. Use `add` or `replace` for those.
 
 ```text
 ass2pgs render INPUT [--track N] [--from TS] [--to TS] [--out DIR]
-                     [--quantized] [--force] [--fps FPS] [-v]
+                     [--quantized] [--background COLOUR] [--force] [--fps FPS]
+                     [-v]
 ```
 
 Writes the libass renderings of one track as PNG files, so you can inspect what
@@ -123,6 +124,10 @@ encoder would emit a new PGS display set.
   The directory must be empty unless `--force` is given.
 - `--quantized` also writes `<…>_pgs.png`, showing each picture after palette
   reduction, as it will look in the PGS stream.
+- `--background COLOUR` draws the pictures over `black`, `white` or a hex colour
+  such as `1e1e2e`, instead of leaving them `transparent` (the default). It
+  applies to both kinds of image; palette reduction for `--quantized` still
+  works on the transparent picture, so it matches the encoder.
 - `--fps` works as for `convert`.
 
 ## How it works
