@@ -9,7 +9,7 @@ use std::{
 
 use serde::Deserialize;
 
-use super::AssTrackInfo;
+use super::{AssTrackInfo, Font, attachments::is_font};
 use crate::{Error, Result};
 
 /// A PGS stream to add, and the ASS track it was made from.
@@ -37,6 +37,10 @@ pub fn default_mux_output(input: &Path) -> PathBuf {
 /// the default track only when it replaces a default source; added next to
 /// its source, it never is, so the file keeps a single default.
 ///
+/// The attachments of `unused_fonts` are left out. mkvmerge identifies
+/// attachments only by number, so each font is matched by file name and
+/// size.
+///
 /// # Errors
 ///
 /// - [`Error::MkvmergeNotFound`] if mkvmerge isn't installed.
@@ -48,13 +52,20 @@ pub fn mux(
     output: &Path,
     tracks: &[MuxTrack<'_>],
     remove_sources: bool,
+    unused_fonts: &[&Font],
 ) -> Result<()> {
     let identified = run(Command::new("mkvmerge").arg("-J").arg(input))?;
     let identification: Identification =
         serde_json::from_slice(&identified.stdout)
             .map_err(|source| Error::MkvmergeOutput { source })?;
-    let arguments =
-        arguments(input, output, &identification, tracks, remove_sources)?;
+    let arguments = arguments(
+        input,
+        output,
+        &identification,
+        tracks,
+        remove_sources,
+        unused_fonts,
+    )?;
     let muxed = run(Command::new("mkvmerge").args(arguments))?;
     // Exit status 1 means warnings: the file was still written.
     if muxed.status.code() == Some(1) {
@@ -70,6 +81,8 @@ pub fn mux(
 #[derive(Debug, Deserialize)]
 struct Identification {
     tracks: Vec<IdentifiedTrack>,
+    #[serde(default)]
+    attachments: Vec<IdentifiedAttachment>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,6 +97,27 @@ struct TrackProperties {
     uid: Option<u64>,
 }
 
+#[derive(Debug, Deserialize)]
+struct IdentifiedAttachment {
+    /// mkvmerge's 1-based attachment ID.
+    id: u64,
+    file_name: String,
+    #[serde(default)]
+    content_type: String,
+    size: u64,
+}
+
+impl IdentifiedAttachment {
+    /// Whether this is one of `fonts`.
+    fn is_one_of(&self, fonts: &[&Font]) -> bool {
+        is_font(&self.file_name, &self.content_type)
+            && fonts.iter().any(|font| {
+                font.name == self.file_name
+                    && u64::try_from(font.data.len()) == Ok(self.size)
+            })
+    }
+}
+
 /// The mkvmerge command line, minus the program. `OsString` because it
 /// holds file paths, which need not be valid UTF-8.
 fn arguments(
@@ -92,6 +126,7 @@ fn arguments(
     identification: &Identification,
     tracks: &[MuxTrack<'_>],
     remove_sources: bool,
+    unused_fonts: &[&Font],
 ) -> Result<Vec<OsString>> {
     // Each track with its source's mkvmerge ID, in file order.
     let mut tracks = tracks
@@ -115,6 +150,16 @@ fn arguments(
         let ids = source_ids.iter().map(u64::to_string).collect::<Vec<_>>();
         arguments.push("--subtitle-tracks".into());
         arguments.push(format!("!{}", ids.join(",")).into());
+    }
+    let unused_ids = identification
+        .attachments
+        .iter()
+        .filter(|attachment| attachment.is_one_of(unused_fonts))
+        .map(|attachment| attachment.id.to_string())
+        .collect::<Vec<_>>();
+    if !unused_ids.is_empty() {
+        arguments.push("--attachments".into());
+        arguments.push(format!("!{}", unused_ids.join(",")).into());
     }
     arguments.push(input.into());
 
@@ -189,6 +234,7 @@ mod tests {
                     properties: TrackProperties { uid: Some(uid) },
                 })
                 .collect(),
+            attachments: Vec::new(),
         }
     }
 
@@ -240,6 +286,7 @@ mod tests {
             &ids,
             &tracks,
             false,
+            &[],
         )
         .unwrap();
         assert_eq!(strings(added), [
@@ -270,6 +317,7 @@ mod tests {
             &ids,
             &tracks,
             true,
+            &[],
         )
         .unwrap();
         let replaced = strings(replaced);
@@ -295,11 +343,64 @@ mod tests {
             &identification(&[1, 2]),
             &tracks,
             false,
+            &[],
         )
         .unwrap_err();
         assert!(
             matches!(error, Error::TrackNotFound { track: 7 }),
             "{error:?}"
         );
+    }
+
+    #[test]
+    fn drops_unused_fonts() {
+        let mut ids = identification(&[10, 20]);
+        let attachment = |id, file_name: &str, content_type: &str, size| {
+            IdentifiedAttachment {
+                id,
+                file_name: file_name.to_owned(),
+                content_type: content_type.to_owned(),
+                size,
+            }
+        };
+        ids.attachments = vec![
+            attachment(1, "a.ttf", "font/ttf", 3),
+            attachment(2, "b.ttf", "font/ttf", 3),
+            // The same name as an unused font, but another size.
+            attachment(3, "a.ttf", "font/ttf", 4),
+            // The same name and size, but not a font.
+            attachment(4, "cover", "image/jpeg", 3),
+            // Two copies of an unused font.
+            attachment(5, "c.otf", "application/vnd.ms-opentype", 2),
+            attachment(6, "c.otf", "application/vnd.ms-opentype", 2),
+        ];
+        let font = |name: &str, size| Font {
+            name: name.to_owned(),
+            data: vec![0; size],
+        };
+        let unused = [font("a.ttf", 3), font("cover", 3), font("c.otf", 2)];
+        let source = AssTrackInfo::for_test(1, "eng", None, None, false, false);
+        let mut source = source;
+        source.uid = 20;
+        let tracks = [MuxTrack {
+            source: &source,
+            sup: Path::new("en.sup"),
+        }];
+        let arguments = arguments(
+            Path::new("in.mkv"),
+            Path::new("out.mkv"),
+            &ids,
+            &tracks,
+            true,
+            &unused.iter().collect::<Vec<_>>(),
+        )
+        .unwrap();
+        assert_eq!(strings(arguments)[2..7], [
+            "--subtitle-tracks",
+            "!1",
+            "--attachments",
+            "!1,5,6",
+            "in.mkv"
+        ]);
     }
 }

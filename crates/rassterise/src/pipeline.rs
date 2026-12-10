@@ -1,6 +1,7 @@
 //! Converting ASS tracks of a Matroska file to PGS.
 
 use std::{
+    collections::{BTreeSet, HashMap},
     io::{BufWriter, Write},
     panic,
     path::{Path, PathBuf},
@@ -14,7 +15,7 @@ use pgs_encoder::{
 use tempfile::NamedTempFile;
 
 use crate::{
-    Error, Result,
+    Error, Result, fonts,
     mkv::{
         AssTrackInfo, Font, MkvInfo, MuxTrack, SubtitleBlock, VideoInfo, mux,
         read_blocks, read_fonts,
@@ -38,7 +39,8 @@ pub enum OutputMode {
         /// [`default_mux_output`](crate::mkv::default_mux_output).
         output: PathBuf,
     },
-    /// Like [`Add`](Self::Add), but without the converted ASS tracks.
+    /// Like [`Add`](Self::Add), but without the converted ASS tracks, and
+    /// without the attached fonts that only they used.
     Replace {
         /// The new Matroska file.
         output: PathBuf,
@@ -188,9 +190,23 @@ pub fn convert(
         .iter()
         .map(|track| track.header())
         .collect::<Result<Vec<_>>>()?;
-    let mut blocks = read_blocks(input, tracks)?;
+    // The ASS tracks a replaced file keeps, read to see which fonts they
+    // use.
+    let kept = match options.mode {
+        OutputMode::Replace { .. } => info
+            .ass_tracks
+            .iter()
+            .filter(|kept| tracks.iter().all(|track| track.uid != kept.uid))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut blocks = read_blocks(input, &[tracks, &kept].concat())?;
     let fonts = read_fonts(input)?;
     log::debug!("{} fonts attached", fonts.len());
+    let unused_fonts = match options.mode {
+        OutputMode::Replace { .. } => unused_fonts(&kept, &blocks, &fonts)?,
+        _ => Vec::new(),
+    };
 
     let encoded = thread::scope(|scope| {
         let handles = tracks
@@ -252,17 +268,62 @@ pub fn convert(
             sup: file.path(),
         })
         .collect::<Vec<_>>();
+    for font in &unused_fonts {
+        log::info!("dropping unused font {}", font.name);
+    }
+    if !unused_fonts.is_empty() {
+        let bytes = unused_fonts
+            .iter()
+            .map(|font| font.data.len())
+            .sum::<usize>();
+        log::info!(
+            "dropping {} unused fonts, {:.1} MiB",
+            unused_fonts.len(),
+            bytes as f64 / f64::from(1 << 20)
+        );
+    }
     log::info!("muxing into {}", output.display());
     // A Ctrl-C reaches mkvmerge too, which then fails.
-    mux(input, muxed.path(), &streams, remove_sources).map_err(|error| {
-        if progress.is_cancelled() {
-            Error::Cancelled
-        } else {
-            error
-        }
-    })?;
+    mux(input, muxed.path(), &streams, remove_sources, &unused_fonts).map_err(
+        |error| {
+            if progress.is_cancelled() {
+                Error::Cancelled
+            } else {
+                error
+            }
+        },
+    )?;
     persist(muxed, output, options.overwrite)?;
     Ok(outputs)
+}
+
+/// The attached fonts that none of the `kept` ASS tracks uses: all of them
+/// when no track is kept. See [`fonts::unused_fonts`].
+fn unused_fonts<'a>(
+    kept: &[&AssTrackInfo],
+    blocks: &HashMap<u64, Vec<SubtitleBlock>>,
+    fonts: &'a [Font],
+) -> Result<Vec<&'a Font>> {
+    if kept.is_empty() {
+        return Ok(fonts.iter().collect());
+    }
+    // Parsing needs no fonts, so none are added.
+    let library = Library::new()?;
+    let mut used = BTreeSet::new();
+    for &track in kept {
+        let header = track.header()?;
+        let input = TrackInput {
+            track,
+            header: &header,
+            blocks: blocks.get(&track.number).map_or(&[], Vec::as_slice),
+            fonts: &[],
+        };
+        let mut parsed = Track::new(&library)?;
+        input.load(&mut parsed)?;
+        used.extend(parsed.font_names());
+    }
+    log::debug!("kept tracks use fonts {used:?}");
+    Ok(fonts::unused_fonts(fonts, &used))
 }
 
 /// Move a finished temporary file to `output`.
@@ -641,6 +702,101 @@ Dialogue: 0,0:00:02.00,0:00:03.00,Default,,0,0,0,,World
         let error =
             convert(&input, &info, &tracks, &onto_input, &()).unwrap_err();
         assert!(matches!(error, Error::OutputIsInput { .. }), "{error:?}");
+    }
+
+    /// The file names of the attachments `mkvmerge -J` lists.
+    fn attachment_names(path: &Path) -> Vec<String> {
+        let output = Command::new("mkvmerge").arg("-J").arg(path).output();
+        let output = output.expect("mkvmerge should be installed");
+        let json: serde_json::Value =
+            serde_json::from_slice(&output.stdout).unwrap();
+        json["attachments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|attachment| {
+                attachment["file_name"].as_str().unwrap().to_owned()
+            })
+            .collect()
+    }
+
+    /// A file with an ASS track in DejaVu Sans, then one in DejaVu Serif,
+    /// with both fonts and a cover image attached.
+    fn fixture_with_fonts(dir: &Path) -> PathBuf {
+        let mut ffmpeg = Command::new("ffmpeg");
+        ffmpeg
+            .args(["-loglevel", "error", "-f", "lavfi", "-i"])
+            .arg("color=c=black:s=320x180:r=25:d=4");
+        let mut mkvmerge = Command::new("mkvmerge");
+        let video = dir.join("video.mkv");
+        let output = dir.join("fonts.mkv");
+        mkvmerge
+            .arg("--quiet")
+            .arg("--output")
+            .arg(&output)
+            .arg(&video);
+        for family in ["DejaVu Sans", "DejaVu Serif"] {
+            let script = dir.join(format!("{family}.ass"));
+            fs::write(&script, SCRIPT.replace("sans-serif", family)).unwrap();
+            ffmpeg.arg("-i").arg(script);
+            let font = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("testdata/fonts")
+                .join(format!("{}.ttf", family.replace(' ', "")));
+            mkvmerge.arg("--attach-file").arg(font);
+        }
+        let cover = dir.join("cover.png");
+        fs::write(&cover, b"not really a picture").unwrap();
+        mkvmerge
+            .args(["--attachment-mime-type", "image/png", "--attach-file"])
+            .arg(cover);
+        let status = ffmpeg
+            .args(["-map", "0", "-map", "1", "-map", "2", "-c:v", "ffv1"])
+            .args(["-c:s", "copy"])
+            .arg(&video)
+            .status()
+            .expect("ffmpeg should be installed to run this test");
+        assert!(status.success(), "ffmpeg failed");
+        let status = mkvmerge
+            .status()
+            .expect("mkvmerge should be installed to run this test");
+        assert!(status.success(), "mkvmerge failed");
+        output
+    }
+
+    #[test]
+    #[ignore = "needs ffmpeg and mkvmerge; run with --include-ignored"]
+    fn replacing_drops_unused_fonts() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = fixture_with_fonts(dir.path());
+        assert_eq!(attachment_names(&input), [
+            "DejaVuSans.ttf",
+            "DejaVuSerif.ttf",
+            "cover.png"
+        ]);
+        let info = probe(&input).unwrap();
+        let [sans, serif] = [0, 1].map(|i| &info.ass_tracks[i]);
+        let output = dir.path().join("out.mkv");
+        let options = |mode| ConvertOptions {
+            mode,
+            overwrite: true,
+            ..ConvertOptions::default()
+        };
+        let add = options(OutputMode::Add {
+            output: output.clone(),
+        });
+        let replace = options(OutputMode::Replace {
+            output: output.clone(),
+        });
+
+        // Adding keeps every font in use.
+        convert(&input, &info, &[serif], &add, &()).unwrap();
+        assert_eq!(attachment_names(&output), attachment_names(&input));
+        // The Sans track stays, so its font does too.
+        convert(&input, &info, &[serif], &replace, &()).unwrap();
+        assert_eq!(attachment_names(&output), ["DejaVuSans.ttf", "cover.png"]);
+        // No ASS track is left to use a font.
+        convert(&input, &info, &[sans, serif], &replace, &()).unwrap();
+        assert_eq!(attachment_names(&output), ["cover.png"]);
     }
 
     /// Asks to stop once the first picture has been encoded.

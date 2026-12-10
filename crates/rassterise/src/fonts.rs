@@ -5,9 +5,11 @@
 //! names inside each font, ignoring case. Both sides go through
 //! [`normalise`], so the sets can be compared directly.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use read_fonts::{FileRef, TableProvider, types::NameId};
+
+use crate::mkv::Font;
 
 /// The names in a font's `name` table that libass may match against.
 const MATCHED_NAMES: [NameId; 4] = [
@@ -43,6 +45,31 @@ pub fn font_names(data: &[u8]) -> Option<BTreeSet<String>> {
         }
     }
     (!names.is_empty()).then_some(names)
+}
+
+/// The attached fonts that none of the `used` names selects, where `used`
+/// holds the [`normalise`]d names scripts ask for.
+///
+/// A font whose names can't be read is kept, in case it is used. Fonts with
+/// the same file name and size can only be told apart by their content, and
+/// are kept or dropped together: if one is kept, so are the others.
+#[must_use]
+pub fn unused_fonts<'a>(
+    fonts: &'a [Font],
+    used: &BTreeSet<String>,
+) -> Vec<&'a Font> {
+    let key = |font: &'a Font| (font.name.as_str(), font.data.len());
+    let kept: HashSet<_> = fonts
+        .iter()
+        .filter(|font| {
+            font_names(&font.data).is_none_or(|names| !names.is_disjoint(used))
+        })
+        .map(key)
+        .collect();
+    fonts
+        .iter()
+        .filter(|&font| !kept.contains(&key(font)))
+        .collect()
 }
 
 /// The fonts that `\fn` override tags in an event's text switch to, not
@@ -162,19 +189,11 @@ pub fn normalise(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, process::Command};
-
     use super::*;
 
-    /// The file fontconfig picks for `pattern`.
-    fn system_font(pattern: &str) -> Vec<u8> {
-        let output = Command::new("fc-match")
-            .args(["--format=%{file}", pattern])
-            .output()
-            .expect("fc-match should be installed");
-        let path = String::from_utf8(output.stdout).unwrap();
-        fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
-    }
+    /// DejaVu Sans and Serif, cut down to the glyphs of "Hello World".
+    static SANS: &[u8] = include_bytes!("../testdata/fonts/DejaVuSans.ttf");
+    static SERIF: &[u8] = include_bytes!("../testdata/fonts/DejaVuSerif.ttf");
 
     /// A font collection holding `fonts`, which must be single fonts.
     fn collection(fonts: &[&[u8]]) -> Vec<u8> {
@@ -253,21 +272,52 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs fc-match; run with --include-ignored"]
-    fn names_of_a_system_font() {
-        let names = font_names(&system_font("DejaVu Sans:style=Book")).unwrap();
+    fn names_of_a_font() {
+        let names = font_names(SANS).unwrap();
         assert!(names.contains("dejavu sans"), "{names:?}");
         assert!(names.contains("dejavusans"), "{names:?}");
     }
 
     #[test]
-    #[ignore = "needs fc-match; run with --include-ignored"]
     fn names_of_a_collection() {
-        let sans = system_font("DejaVu Sans:style=Book");
-        let serif = system_font("DejaVu Serif:style=Book");
-        let names = font_names(&collection(&[&sans, &serif])).unwrap();
+        let names = font_names(&collection(&[SANS, SERIF])).unwrap();
         assert!(names.contains("dejavu sans"), "{names:?}");
         assert!(names.contains("dejavu serif"), "{names:?}");
+    }
+
+    #[test]
+    fn unused_attached_fonts() {
+        let font = |name: &str, data: &[u8]| Font {
+            name: name.to_owned(),
+            data: data.to_vec(),
+        };
+        let fonts = [
+            font("sans.ttf", SANS),
+            font("serif.ttf", SERIF),
+            // Unreadable, so kept.
+            font("broken.ttf", b"not a font"),
+            // The same name and size as the kept Sans.
+            font("sans.ttf", &vec![0; SANS.len()]),
+            // The same name as Serif, but another size.
+            font("serif.ttf", b"short"),
+        ];
+        let used =
+            BTreeSet::from(["arial".to_owned(), "dejavu SANS".to_owned()]);
+        let names = |unused: Vec<&Font>| {
+            unused
+                .into_iter()
+                .map(|font| (font.name.clone(), font.data.len()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(unused_fonts(&fonts, &used)), [(
+            "serif.ttf".to_owned(),
+            SERIF.len()
+        )]);
+        // Nothing used: both real fonts go.
+        assert_eq!(names(unused_fonts(&fonts[..2], &BTreeSet::new())), [
+            ("sans.ttf".to_owned(), SANS.len()),
+            ("serif.ttf".to_owned(), SERIF.len()),
+        ]);
     }
 
     #[test]

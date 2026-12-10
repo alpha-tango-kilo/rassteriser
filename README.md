@@ -53,7 +53,7 @@ Converts the selected ASS tracks of `INPUT` to PGS.
 |---|---|
 | `sidecar` (default) | Writes one standalone `.sup` file per track, named after the video, next to `INPUT`. |
 | `add` | Writes a new MKV with the PGS tracks added after the existing tracks, in the same order as their ASS tracks. |
-| `replace` | Like `add`, but the converted ASS tracks are removed. |
+| `replace` | Like `add`, but the converted ASS tracks are removed, along with any attached fonts that no remaining ASS track uses. |
 
 For `add` and `replace`, `-o` sets the output file. It defaults to
 `<stem>.pgs.mkv` next to the input. The original file is never modified. Each

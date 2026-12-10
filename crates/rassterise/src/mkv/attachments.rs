@@ -43,7 +43,8 @@ pub fn read_fonts(path: &Path) -> Result<Vec<Font>> {
         .collect())
 }
 
-fn is_font(name: &str, mime_type: &str) -> bool {
+/// Whether an attachment is a font, by MIME type or file extension.
+pub(crate) fn is_font(name: &str, mime_type: &str) -> bool {
     const FONT_TYPES: [&str; 5] = [
         "application/x-truetype-font",
         "application/x-font-ttf",
