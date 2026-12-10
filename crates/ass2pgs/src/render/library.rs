@@ -96,8 +96,10 @@ pub(super) fn c_len(what: &'static str, data: &[u8]) -> Result<c_int> {
 
 /// Receives each formatted libass message from the C shim.
 ///
-/// libass levels run from 0 (fatal) to 7 (verbose debug), and it prints
-/// levels below 5 when no callback is set, so those map to info and above.
+/// libass levels run from 0 (fatal) to 7 (verbose debug). Errors and
+/// warnings keep their meaning. Its informational level 4, which covers
+/// startup banners and font selection, maps to debug: every library logs
+/// it again, so it would repeat for each track converted in parallel.
 ///
 /// # Safety
 ///
@@ -112,8 +114,7 @@ unsafe extern "C" fn forward_log(
     let level = match level {
         ..=1 => Level::Error,
         2..=3 => Level::Warn,
-        4 => Level::Info,
-        5..=6 => Level::Debug,
+        4..=6 => Level::Debug,
         _ => Level::Trace,
     };
     log::log!(target: "libass", level, "{}", message.trim_end());

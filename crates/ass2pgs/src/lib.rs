@@ -15,3 +15,5 @@ pub mod sidecar;
 pub mod timeline;
 
 pub use error::{Error, Result};
+/// The PGS encoder, whose types appear in this crate's API.
+pub use pgs_encoder;
