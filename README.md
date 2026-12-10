@@ -1,4 +1,4 @@
-# ass2pgs
+# rassterise
 
 Convert ASS/SSA subtitle tracks in Matroska (MKV) files into PGS (HDMV
 Presentation Graphic Stream, `.sup`) bitmap subtitles.
@@ -6,7 +6,7 @@ Presentation Graphic Stream, `.sup`) bitmap subtitles.
 PGS is the image-based subtitle format used on Blu-ray. Many players and
 streaming clients can show PGS without transcoding but can't render ASS
 typesetting faithfully, or at all, and fall back to burning it into the video.
-ass2pgs renders every distinct ASS picture once with
+rassterise renders every distinct ASS picture once with
 [libass](https://github.com/libass/libass), the renderer used by mpv, ffmpeg
 and VLC, so styling, fonts, positioning and animation look the same as in a
 good ASS player. It then encodes the pictures as PGS.
@@ -34,17 +34,17 @@ by default. Run everything with `cargo test -- --include-ignored`.
 ## Installing
 
 ```sh
-cargo install --path crates/ass2pgs-cli
+cargo install --path crates/rassterise-cli
 ```
 
 ## Usage
 
-### `ass2pgs convert`
+### `rassterise convert`
 
 ```text
-ass2pgs convert INPUT [--mode sidecar|add|replace] [-o OUTPUT]
-                      [--track N]... [--all] [-y/--yes] [--force]
-                      [--fps FPS] [--dither LEVEL] [-v]
+rassterise convert INPUT [--mode sidecar|add|replace] [-o OUTPUT]
+                         [--track N]... [--all] [-y/--yes] [--force]
+                         [--fps FPS] [--dither LEVEL] [-v]
 ```
 
 Converts the selected ASS tracks of `INPUT` to PGS.
@@ -104,12 +104,12 @@ only play PGS that is embedded in the MKV. Use `add` or `replace` for those.
   font, are always shown; `-v` adds details and `-vv` debugging output,
   including which font libass picked for each style.
 
-### `ass2pgs render` (debugging)
+### `rassterise render` (debugging)
 
 ```text
-ass2pgs render INPUT [--track N] [--from TS] [--to TS] [--out DIR]
-                     [--quantized] [--background COLOUR] [--force] [--fps FPS]
-                     [-v]
+rassterise render INPUT [--track N] [--from TS] [--to TS] [--out DIR]
+                        [--quantized] [--background COLOUR] [--force]
+                        [--fps FPS] [-v]
 ```
 
 Writes the libass renderings of one track as PNG files, so you can inspect what
@@ -162,10 +162,10 @@ The workspace is split so each part can be used on its own:
 
 | Crate | Purpose |
 |---|---|
-| `ass2pgs` | The library: probing MKV files, choosing tracks, rendering timelines, and conversion and muxing pipelines. |
+| `rassterise` | The library: probing MKV files, choosing tracks, rendering timelines, and conversion and muxing pipelines. |
 | `pgs-encoder` | A standalone PGS (`.sup`) writer. It takes timestamped RGBA images and has no libass dependency. |
 | `libass-sys` | Raw FFI bindings to the system libass. |
-| `ass2pgs-cli` | The `ass2pgs` command-line tool. |
+| `rassterise-cli` | The `rassterise` command-line tool. |
 
 ## Licence
 

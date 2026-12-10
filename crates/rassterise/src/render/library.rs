@@ -19,7 +19,7 @@ pub struct Library {
     raw: NonNull<sys::ASS_Library>,
     /// libass keeps a pointer to this, so it lives in a box until after the
     /// library is freed.
-    _sink: Box<sys::Ass2pgsLogSink>,
+    _sink: Box<sys::RassteriseLogSink>,
 }
 
 impl Library {
@@ -32,7 +32,7 @@ impl Library {
         // SAFETY: no preconditions; it returns null on allocation failure.
         let raw = NonNull::new(unsafe { sys::ass_library_init() })
             .ok_or(Error::LibassInit { what: "library" })?;
-        let sink = Box::new(sys::Ass2pgsLogSink {
+        let sink = Box::new(sys::RassteriseLogSink {
             callback: Some(forward_log),
             data: ptr::null_mut(),
         });
@@ -40,7 +40,7 @@ impl Library {
         // stays the same, and the box is dropped only after `Drop` frees the
         // library.
         unsafe {
-            sys::ass2pgs_set_log_sink(raw.as_ptr(), &raw const *sink);
+            sys::rassterise_set_log_sink(raw.as_ptr(), &raw const *sink);
             sys::ass_set_extract_fonts(raw.as_ptr(), 1);
         }
         Ok(Self { raw, _sink: sink })

@@ -1,13 +1,13 @@
-//! `ass2pgs render`: write the rendered pictures of a track as PNG files.
+//! `rassterise render`: write the rendered pictures of a track as PNG files.
 
 use std::path::PathBuf;
 
-use ass2pgs::{
+use indicatif::MultiProgress;
+use miette::{Result, bail};
+use rassterise::{
     debug::{DumpOptions, dump_renders},
     mkv::probe,
 };
-use indicatif::MultiProgress;
-use miette::{Result, bail};
 
 use crate::{progress::Bars, select};
 

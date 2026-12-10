@@ -1,4 +1,4 @@
-//! End-to-end tests of the `ass2pgs` binary on a generated Matroska file.
+//! End-to-end tests of the `rassterise` binary on a generated Matroska file.
 //!
 //! They need ffmpeg, built with libass, and mkvmerge, so they are ignored by
 //! default: run them with `cargo test -- --include-ignored`.
@@ -86,11 +86,11 @@ fn run(command: &mut Command) -> Output {
     output
 }
 
-fn ass2pgs() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_ass2pgs"))
+fn rassterise() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_rassterise"))
 }
 
-/// The lines `ass2pgs` printed.
+/// The lines `rassterise` printed.
 fn stdout_lines(output: &Output) -> Vec<String> {
     String::from_utf8(output.stdout.clone())
         .unwrap()
@@ -131,7 +131,7 @@ fn tracks(path: &Path) -> Vec<(String, String, bool)> {
 fn convert_yes_writes_english_sidecars() {
     let dir = tempfile::tempdir().unwrap();
     let input = fixture(dir.path());
-    let output = run(ass2pgs().arg("convert").arg(&input).arg("--yes"));
+    let output = run(rassterise().arg("convert").arg(&input).arg("--yes"));
     let written = stdout_lines(&output);
     let names = written
         .iter()
@@ -156,8 +156,10 @@ fn convert_yes_writes_english_sidecars() {
 fn pgs_matches_libass_rendering() {
     let dir = tempfile::tempdir().unwrap();
     let input = fixture(dir.path());
-    let output =
-        run(ass2pgs().arg("convert").arg(&input).args(["--track", "2"]));
+    let output = run(rassterise()
+        .arg("convert")
+        .arg(&input)
+        .args(["--track", "2"]));
     let sup = stdout_lines(&output).remove(0);
 
     // Our PGS drawn over the video, against ffmpeg's own libass rendering
@@ -201,7 +203,7 @@ fn add_and_replace_write_new_matroska_files() {
     };
     let (ass, pgs) = ("SubStationAlpha", "HDMV PGS");
 
-    let output = run(ass2pgs()
+    let output = run(rassterise()
         .arg("convert")
         .arg(&input)
         .args(["--mode", "replace", "--track", "4", "--track", "2"]));
@@ -215,7 +217,7 @@ fn add_and_replace_write_new_matroska_files() {
     ]);
 
     let custom = dir.path().join("custom.mkv");
-    run(ass2pgs()
+    run(rassterise()
         .arg("convert")
         .arg(&input)
         .args(["--mode", "add", "--all", "--output"])
@@ -237,7 +239,7 @@ fn render_writes_a_png_per_change() {
     let dir = tempfile::tempdir().unwrap();
     let input = fixture(dir.path());
     let out = dir.path().join("renders");
-    let output = run(ass2pgs()
+    let output = run(rassterise()
         .arg("render")
         .arg(&input)
         .args([

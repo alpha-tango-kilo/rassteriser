@@ -16,7 +16,7 @@ fn main() {
         .file("src/log_shim.c")
         .includes(&libass.include_paths)
         .warnings(true)
-        .compile("ass2pgs_log_shim");
+        .compile("rassterise_log_shim");
 
     let bindings = bindgen::Builder::default()
         .header("wrapper.h")
@@ -27,10 +27,10 @@ fn main() {
                 .map(|path| format!("-I{}", path.display())),
         )
         .allowlist_function("ass_.*")
-        .allowlist_function("ass2pgs_.*")
-        .allowlist_type("(ASS|ass|Ass2pgs).*")
+        .allowlist_function("rassterise_.*")
+        .allowlist_type("(ASS|ass|Rassterise).*")
         .allowlist_var("(ASS|ass)_.*")
-        // Takes a va_list callback; use ass2pgs_set_log_sink instead.
+        // Takes a va_list callback; use rassterise_set_log_sink instead.
         .blocklist_function("ass_set_message_cb")
         .newtype_enum("ASS_.*")
         .bitfield_enum("ASS_OverrideBits")

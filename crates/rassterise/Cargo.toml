@@ -1,5 +1,5 @@
 [package]
-name = "ass2pgs"
+name = "rassterise"
 description = "Convert ASS subtitles in Matroska files to PGS"
 version.workspace = true
 edition.workspace = true

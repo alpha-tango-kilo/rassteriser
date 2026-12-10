@@ -1,15 +1,15 @@
-//! `ass2pgs convert`: write PGS versions of ASS tracks.
+//! `rassterise convert`: write PGS versions of ASS tracks.
 
 use std::path::PathBuf;
 
-use ass2pgs::{
+use clap::ValueEnum;
+use indicatif::MultiProgress;
+use miette::{Result, bail};
+use rassterise::{
     mkv::{default_mux_output, probe},
     pgs_encoder::QuantizeOptions,
     pipeline::{ConvertOptions, OutputMode, convert},
 };
-use clap::ValueEnum;
-use indicatif::MultiProgress;
-use miette::{Result, bail};
 
 use crate::{
     progress::Bars,

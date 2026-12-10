@@ -6,7 +6,7 @@
 
 static void trampoline(int level, const char *fmt, va_list args, void *data)
 {
-    const Ass2pgsLogSink *sink = data;
+    const RassteriseLogSink *sink = data;
     char buffer[1024];
     va_list copy;
 
@@ -28,7 +28,7 @@ static void trampoline(int level, const char *fmt, va_list args, void *data)
     free(heap);
 }
 
-void ass2pgs_set_log_sink(ASS_Library *library, const Ass2pgsLogSink *sink)
+void rassterise_set_log_sink(ASS_Library *library, const RassteriseLogSink *sink)
 {
     ass_set_message_cb(library, trampoline, (void *)sink);
 }

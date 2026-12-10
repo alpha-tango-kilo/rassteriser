@@ -1,4 +1,4 @@
-//! The `ass2pgs` command-line tool.
+//! The `rassterise` command-line tool.
 
 mod convert;
 mod progress;
@@ -14,7 +14,7 @@ use log::LevelFilter;
 
 /// Convert ASS subtitle tracks in Matroska files to PGS bitmap subtitles.
 #[derive(Debug, Parser)]
-#[command(version)]
+#[command(name = "rassterise", version)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -44,8 +44,8 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(report) => {
             let cancelled = matches!(
-                report.downcast_ref::<ass2pgs::Error>(),
-                Some(ass2pgs::Error::Cancelled)
+                report.downcast_ref::<rassterise::Error>(),
+                Some(rassterise::Error::Cancelled)
             );
             if cancelled {
                 eprintln!("Cancelled");

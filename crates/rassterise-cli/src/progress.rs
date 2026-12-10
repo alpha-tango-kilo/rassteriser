@@ -6,8 +6,8 @@ use std::{
     time::Duration,
 };
 
-use ass2pgs::{mkv::AssTrackInfo, pipeline::Progress};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use rassterise::{mkv::AssTrackInfo, pipeline::Progress};
 
 use crate::select;
 

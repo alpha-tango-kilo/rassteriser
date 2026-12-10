@@ -414,7 +414,7 @@ fn temporary_file(output: &Path) -> Result<NamedTempFile> {
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let mut builder = tempfile::Builder::new();
-    builder.prefix(".ass2pgs-").suffix(".tmp");
+    builder.prefix(".rassterise-").suffix(".tmp");
     // Temporary files are owner-only by default, and keep that when moved
     // into place. Outputs get the usual permissions instead, narrowed by the
     // umask like any new file.

@@ -83,41 +83,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
-name = "ass2pgs"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "libass-sys",
- "log",
- "matroska",
- "matroska-demuxer",
- "miette",
- "pgs-encoder",
- "png",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "ass2pgs-cli"
-version = "0.1.0"
-dependencies = [
- "ass2pgs",
- "clap",
- "ctrlc",
- "dialoguer",
- "env_logger",
- "indicatif",
- "indicatif-log-bridge",
- "log",
- "miette",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
 name = "backtrace"
 version = "0.3.77"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1022,6 +987,41 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "rassterise"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "libass-sys",
+ "log",
+ "matroska",
+ "matroska-demuxer",
+ "miette",
+ "pgs-encoder",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "rassterise-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ctrlc",
+ "dialoguer",
+ "env_logger",
+ "indicatif",
+ "indicatif-log-bridge",
+ "log",
+ "miette",
+ "rassterise",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "rayon"

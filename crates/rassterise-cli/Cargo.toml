@@ -1,5 +1,5 @@
 [package]
-name = "ass2pgs-cli"
+name = "rassterise-cli"
 description = "Command-line tool converting ASS subtitles in Matroska files to PGS"
 version.workspace = true
 edition.workspace = true
@@ -7,13 +7,13 @@ license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "ass2pgs"
+name = "rassterise"
 path = "src/main.rs"
 # Shares its name with the library crate, whose docs would collide.
 doc = false
 
 [dependencies]
-ass2pgs.workspace = true
+rassterise.workspace = true
 clap.workspace = true
 ctrlc.workspace = true
 dialoguer.workspace = true

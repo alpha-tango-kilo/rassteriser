@@ -13,7 +13,7 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 pub enum Error {
     /// The input file couldn't be opened.
     #[error("failed to open {}", path.display())]
-    #[diagnostic(code(ass2pgs::open))]
+    #[diagnostic(code(rassterise::open))]
     Open {
         /// The file.
         path: PathBuf,
@@ -23,7 +23,7 @@ pub enum Error {
 
     /// The input isn't valid Matroska, or reading it failed.
     #[error("failed to read Matroska file {}", path.display())]
-    #[diagnostic(code(ass2pgs::demux))]
+    #[diagnostic(code(rassterise::demux))]
     Demux {
         /// The file.
         path: PathBuf,
@@ -33,7 +33,7 @@ pub enum Error {
 
     /// The file's attachments couldn't be read.
     #[error("failed to read attachments of {}", path.display())]
-    #[diagnostic(code(ass2pgs::attachments))]
+    #[diagnostic(code(rassterise::attachments))]
     Attachments {
         /// The file.
         path: PathBuf,
@@ -44,7 +44,7 @@ pub enum Error {
     /// A track's data is stored in a way this tool can't decode.
     #[error("track {track} uses {what}, which is not supported")]
     #[diagnostic(
-        code(ass2pgs::unsupported_encoding),
+        code(rassterise::unsupported_encoding),
         help("remux the file with mkvmerge to store the track uncompressed")
     )]
     UnsupportedEncoding {
@@ -56,7 +56,7 @@ pub enum Error {
 
     /// A compressed block or header couldn't be decompressed.
     #[error("failed to decompress data of track {track}")]
-    #[diagnostic(code(ass2pgs::decompress))]
+    #[diagnostic(code(rassterise::decompress))]
     Decompress {
         /// The track number.
         track: u64,
@@ -66,7 +66,7 @@ pub enum Error {
 
     /// libass couldn't allocate one of its objects.
     #[error("libass failed to create a {what}")]
-    #[diagnostic(code(ass2pgs::libass_init))]
+    #[diagnostic(code(rassterise::libass_init))]
     LibassInit {
         /// The object: "library", "renderer" or "track".
         what: &'static str,
@@ -75,7 +75,7 @@ pub enum Error {
     /// The input has no video track to take the canvas size from.
     #[error("{} has no video track", path.display())]
     #[diagnostic(
-        code(ass2pgs::no_video),
+        code(rassterise::no_video),
         help("subtitles are drawn at the video's resolution and frame rate")
     )]
     NoVideo {
@@ -85,7 +85,7 @@ pub enum Error {
 
     /// The video is too large for a PGS stream.
     #[error("the video is {width}×{height}, larger than PGS supports")]
-    #[diagnostic(code(ass2pgs::video_size))]
+    #[diagnostic(code(rassterise::video_size))]
     VideoSize {
         /// Width in pixels.
         width: u32,
@@ -95,7 +95,7 @@ pub enum Error {
 
     /// A frame rate that isn't a positive number.
     #[error("{fps} is not a valid frame rate")]
-    #[diagnostic(code(ass2pgs::fps))]
+    #[diagnostic(code(rassterise::fps))]
     Fps {
         /// The rate given.
         fps: f64,
@@ -104,7 +104,7 @@ pub enum Error {
     /// An output file exists and overwriting wasn't allowed.
     #[error("{} already exists", path.display())]
     #[diagnostic(
-        code(ass2pgs::output_exists),
+        code(rassterise::output_exists),
         help("remove it, or allow overwriting (--force)")
     )]
     OutputExists {
@@ -114,7 +114,7 @@ pub enum Error {
 
     /// Encoding or writing a track's PGS stream failed.
     #[error("failed to encode track {track} as PGS")]
-    #[diagnostic(code(ass2pgs::encode))]
+    #[diagnostic(code(rassterise::encode))]
     Encode {
         /// The track number.
         track: u64,
@@ -125,7 +125,7 @@ pub enum Error {
 
     /// An output file couldn't be created or written.
     #[error("failed to write {}", path.display())]
-    #[diagnostic(code(ass2pgs::write))]
+    #[diagnostic(code(rassterise::write))]
     Write {
         /// The file.
         path: PathBuf,
@@ -136,7 +136,7 @@ pub enum Error {
     /// A directory to write into already has files in it.
     #[error("{} is not empty", path.display())]
     #[diagnostic(
-        code(ass2pgs::output_not_empty),
+        code(rassterise::output_not_empty),
         help("choose another directory, or write into it anyway (--force)")
     )]
     OutputNotEmpty {
@@ -146,7 +146,7 @@ pub enum Error {
 
     /// A PNG file couldn't be written.
     #[error("failed to write {}", path.display())]
-    #[diagnostic(code(ass2pgs::png))]
+    #[diagnostic(code(rassterise::png))]
     Png {
         /// The file.
         path: PathBuf,
@@ -156,12 +156,12 @@ pub enum Error {
 
     /// The work was stopped on request, such as by Ctrl-C.
     #[error("cancelled")]
-    #[diagnostic(code(ass2pgs::cancelled))]
+    #[diagnostic(code(rassterise::cancelled))]
     Cancelled,
 
     /// The output would replace the input.
     #[error("the output {} is the input file", path.display())]
-    #[diagnostic(code(ass2pgs::output_is_input))]
+    #[diagnostic(code(rassterise::output_is_input))]
     OutputIsInput {
         /// The file.
         path: PathBuf,
@@ -170,7 +170,7 @@ pub enum Error {
     /// mkvmerge isn't installed.
     #[error("mkvmerge was not found")]
     #[diagnostic(
-        code(ass2pgs::mkvmerge_not_found),
+        code(rassterise::mkvmerge_not_found),
         help(
             "install MKVToolNix, or write sidecar files instead, which don't \
              need it"
@@ -180,7 +180,7 @@ pub enum Error {
 
     /// mkvmerge failed.
     #[error("mkvmerge failed: {message}")]
-    #[diagnostic(code(ass2pgs::mkvmerge))]
+    #[diagnostic(code(rassterise::mkvmerge))]
     Mkvmerge {
         /// What mkvmerge reported.
         message: String,
@@ -188,7 +188,7 @@ pub enum Error {
 
     /// mkvmerge's track list couldn't be read.
     #[error("failed to read mkvmerge's track list")]
-    #[diagnostic(code(ass2pgs::mkvmerge_output))]
+    #[diagnostic(code(rassterise::mkvmerge_output))]
     MkvmergeOutput {
         /// The parser's error.
         source: serde_json::Error,
@@ -196,7 +196,7 @@ pub enum Error {
 
     /// mkvmerge doesn't list a track found when probing the file.
     #[error("mkvmerge does not list track {track}")]
-    #[diagnostic(code(ass2pgs::track_not_found))]
+    #[diagnostic(code(rassterise::track_not_found))]
     TrackNotFound {
         /// The track number.
         track: u64,
@@ -205,7 +205,7 @@ pub enum Error {
     /// Data passed to libass was larger than its `int` size parameters
     /// allow.
     #[error("{what} is {len} bytes, more than libass accepts")]
-    #[diagnostic(code(ass2pgs::libass_input_too_large))]
+    #[diagnostic(code(rassterise::libass_input_too_large))]
     LibassInputTooLarge {
         /// What the data was, such as "font".
         what: &'static str,
