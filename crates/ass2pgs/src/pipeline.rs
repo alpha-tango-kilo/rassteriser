@@ -394,9 +394,14 @@ fn temporary_file(output: &Path) -> Result<NamedTempFile> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    tempfile::Builder::new()
-        .prefix(".ass2pgs-")
-        .suffix(".tmp")
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".ass2pgs-").suffix(".tmp");
+    // Temporary files are owner-only by default, and keep that when moved
+    // into place. Outputs get the usual permissions instead, narrowed by the
+    // umask like any new file.
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    builder
         .tempfile_in(directory)
         .map_err(|source| Error::Write {
             path: output.to_owned(),
@@ -503,6 +508,17 @@ Dialogue: 0,0:00:02.00,0:00:03.00,Default,,0,0,0,,World
         }
         // No temporary files are left behind.
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 4);
+        // Outputs get the same permissions as any other new file.
+        #[cfg(unix)]
+        {
+            let reference = dir.path().join("reference");
+            fs::File::create(&reference).unwrap();
+            let mode = |path: &Path| fs::metadata(path).unwrap().permissions();
+            for output in &outputs {
+                assert_eq!(mode(output), mode(&reference), "{output:?}");
+            }
+            fs::remove_file(reference).unwrap();
+        }
 
         let error = convert(&input, &info, &tracks, &options, &()).unwrap_err();
         assert!(matches!(error, Error::OutputExists { .. }), "{error:?}");
