@@ -1,6 +1,8 @@
 //! The `ass2pgs` command-line tool.
 
 mod convert;
+mod progress;
+mod render;
 mod select;
 
 use clap::{ArgAction, Parser, Subcommand};
@@ -24,6 +26,7 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     Convert(convert::Args),
+    Render(render::Args),
 }
 
 fn main() -> miette::Result<()> {
@@ -32,6 +35,7 @@ fn main() -> miette::Result<()> {
     init_logging(cli.verbose, &progress);
     match cli.command {
         Command::Convert(args) => convert::run(&args, &progress),
+        Command::Render(args) => render::run(&args, &progress),
     }
 }
 

@@ -1,17 +1,20 @@
 //! `ass2pgs convert`: write PGS versions of ASS tracks.
 
-use std::{collections::HashMap, path::PathBuf, time::Duration};
+use std::path::PathBuf;
 
 use ass2pgs::{
-    mkv::{AssTrackInfo, default_mux_output, probe},
+    mkv::{default_mux_output, probe},
     pgs_encoder::QuantizeOptions,
-    pipeline::{ConvertOptions, OutputMode, Progress, convert},
+    pipeline::{ConvertOptions, OutputMode, convert},
 };
 use clap::ValueEnum;
-use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use indicatif::MultiProgress;
 use miette::{Result, bail};
 
-use crate::select::{self, Selection};
+use crate::{
+    progress::Bars,
+    select::{self, Selection},
+};
 
 /// Convert ASS subtitle tracks to PGS.
 #[derive(Debug, clap::Args)]
@@ -102,51 +105,6 @@ fn parse_dither(text: &str) -> Result<f32, String> {
         Ok(level)
     } else {
         Err("must be between 0 and 1".to_owned())
-    }
-}
-
-/// A progress bar per track, measured in milliseconds of the track.
-struct Bars {
-    bars: HashMap<u64, ProgressBar>,
-}
-
-impl Bars {
-    fn new(progress: &MultiProgress, tracks: &[&AssTrackInfo]) -> Self {
-        let style = ProgressStyle::with_template(
-            "{prefix} [{bar:30}] {percent:>3}% {elapsed_precise} {msg}",
-        )
-        .expect("the template is valid")
-        .progress_chars("=> ");
-        let bars = tracks
-            .iter()
-            .map(|track| {
-                let bar = progress.add(ProgressBar::no_length());
-                bar.set_style(style.clone());
-                bar.set_prefix(select::label(track));
-                bar.set_message("waiting");
-                (track.number, bar)
-            })
-            .collect();
-        Self { bars }
-    }
-}
-
-impl Progress for Bars {
-    fn start(&self, track: &AssTrackInfo, end_ms: u64) {
-        let bar = &self.bars[&track.number];
-        bar.set_length(end_ms);
-        bar.set_message("rendering");
-        bar.enable_steady_tick(Duration::from_millis(250));
-    }
-
-    fn advance(&self, track: &AssTrackInfo, position_ms: u64) {
-        self.bars[&track.number].set_position(position_ms);
-    }
-
-    fn finish(&self, track: &AssTrackInfo) {
-        let bar = &self.bars[&track.number];
-        bar.set_position(bar.length().unwrap_or_default());
-        bar.finish_with_message("done");
     }
 }
 

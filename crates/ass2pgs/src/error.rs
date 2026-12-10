@@ -133,6 +133,27 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    /// A directory to write into already has files in it.
+    #[error("{} is not empty", path.display())]
+    #[diagnostic(
+        code(ass2pgs::output_not_empty),
+        help("choose another directory, or write into it anyway (--force)")
+    )]
+    OutputNotEmpty {
+        /// The directory.
+        path: PathBuf,
+    },
+
+    /// A PNG file couldn't be written.
+    #[error("failed to write {}", path.display())]
+    #[diagnostic(code(ass2pgs::png))]
+    Png {
+        /// The file.
+        path: PathBuf,
+        /// The encoder's error.
+        source: png::EncodingError,
+    },
+
     /// The output would replace the input.
     #[error("the output {} is the input file", path.display())]
     #[diagnostic(code(ass2pgs::output_is_input))]

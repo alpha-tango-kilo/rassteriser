@@ -3,7 +3,7 @@
 use std::io::{IsTerminal, stderr, stdin};
 
 use ass2pgs::{lang::is_english, mkv::AssTrackInfo};
-use dialoguer::{MultiSelect, theme::ColorfulTheme};
+use dialoguer::{MultiSelect, Select, theme::ColorfulTheme};
 use miette::{IntoDiagnostic, Result, bail, miette};
 
 /// How tracks were chosen on the command line.
@@ -51,7 +51,7 @@ pub fn choose<'a>(
     }
 
     let english = tracks.iter().map(is_english).collect::<Vec<_>>();
-    if selection.yes || !(stdin().is_terminal() && stderr().is_terminal()) {
+    if selection.yes || !interactive() {
         let chosen = tracks
             .iter()
             .zip(&english)
@@ -80,6 +80,49 @@ pub fn choose<'a>(
         bail!("no tracks were selected");
     }
     Ok(picked.into_iter().map(|index| &tracks[index]).collect())
+}
+
+/// One track to work on: `number` if given, a lone track without asking,
+/// otherwise a picker starting on the first English track. Without a
+/// terminal to ask on, the first English track.
+pub fn choose_one(
+    tracks: &[AssTrackInfo],
+    number: Option<u64>,
+) -> Result<&AssTrackInfo> {
+    if tracks.is_empty() {
+        bail!("the file has no ASS subtitle tracks");
+    }
+    if let Some(number) = number {
+        return find(tracks, number);
+    }
+    if let [track] = tracks {
+        return Ok(track);
+    }
+    let first_english = tracks.iter().position(is_english);
+    if !interactive() {
+        return first_english.map(|index| &tracks[index]).ok_or_else(|| {
+            miette!(
+                help = format!(
+                    "choose a track with --track:\n{}",
+                    listing(tracks)
+                ),
+                "none of the ASS tracks is in English"
+            )
+        });
+    }
+    let labels = tracks.iter().map(label).collect::<Vec<_>>();
+    let picked = Select::with_theme(&ColorfulTheme::default())
+        .with_prompt("Track to render")
+        .items(&labels)
+        .default(first_english.unwrap_or(0))
+        .interact()
+        .into_diagnostic()?;
+    Ok(&tracks[picked])
+}
+
+/// Whether there's a terminal to show a picker on.
+fn interactive() -> bool {
+    stdin().is_terminal() && stderr().is_terminal()
 }
 
 /// The track with Matroska track `number`.

@@ -102,7 +102,8 @@ only play PGS that is embedded in the MKV. Use `add` or `replace` for those.
 ### `ass2pgs render` (debugging)
 
 ```text
-ass2pgs render INPUT [--track N] [--from TS] [--to TS] [--out DIR] [--quantized]
+ass2pgs render INPUT [--track N] [--from TS] [--to TS] [--out DIR]
+                     [--quantized] [--force] [--fps FPS] [-v]
 ```
 
 Writes the libass renderings of one track as PNG files, so you can inspect what
@@ -110,13 +111,19 @@ goes into the PGS encoder. One image is written for each distinct picture: a
 new image appears only when the rendered result changes, exactly where the
 encoder would emit a new PGS display set.
 
-- `--from` / `--to` limit the time range. `TS` is `[[HH:]MM:]SS[.fff]`, for
-  example `1:23.5` or `00:01:23.500`.
+- `--track N` picks the track. Without it, a single track is used directly;
+  otherwise a picker opens on the first English track, which is also used
+  when there is no terminal.
+- `--from` / `--to` limit the time range; `--to` is exclusive. `TS` is
+  `[[HH:]MM:]SS[.fff]`, for example `1:23.5` or `00:01:23.500`. The first
+  image shows whatever is on screen at `--from`.
 - `--out` defaults to `./<stem>.renders/`. Files are named
   `<sequence>_<HH-MM-SS.mmm>_f<frame>.png`. An `index.tsv` lists every change,
   including the points where the screen clears.
+  The directory must be empty unless `--force` is given.
 - `--quantized` also writes `<…>_pgs.png`, showing each picture after palette
   reduction, as it will look in the PGS stream.
+- `--fps` works as for `convert`.
 
 ## How it works
 

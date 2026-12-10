@@ -291,6 +291,41 @@ pub struct TrackInput<'a> {
     pub fonts: &'a [Font],
 }
 
+impl TrackInput<'_> {
+    /// A libass library with the attached fonts added.
+    pub(crate) fn library(&self) -> Result<Library> {
+        let mut library = Library::new()?;
+        for font in self.fonts {
+            library.add_font(&font.name, &font.data)?;
+        }
+        Ok(library)
+    }
+
+    /// Feed the header and blocks to `track`, and return when the last
+    /// event ends, in milliseconds.
+    pub(crate) fn load(&self, track: &mut Track<'_>) -> Result<u64> {
+        track.process_codec_private(self.header)?;
+        let mut end_ms = 0;
+        let mut untimed = 0;
+        for block in self.blocks {
+            let Some(duration_ms) = block.duration_ms else {
+                untimed += 1;
+                continue;
+            };
+            track.process_chunk(&block.data, block.start_ms, duration_ms)?;
+            let end = block.start_ms.saturating_add(duration_ms);
+            end_ms = end_ms.max(u64::try_from(end).unwrap_or(0));
+        }
+        if untimed > 0 {
+            log::warn!(
+                "track {}: skipped {untimed} blocks without a duration",
+                self.track.number
+            );
+        }
+        Ok(end_ms)
+    }
+}
+
 /// Render one track and write it to `out` as a PGS stream.
 ///
 /// The palette uses the matrix named by the script's `YCbCr Matrix` header,
@@ -307,28 +342,9 @@ pub fn encode_track<W: Write>(
     progress: &dyn Progress,
 ) -> Result<W> {
     let number = input.track.number;
-    let mut library = Library::new()?;
-    for font in input.fonts {
-        library.add_font(&font.name, &font.data)?;
-    }
+    let library = input.library()?;
     let mut track = Track::new(&library)?;
-    track.process_codec_private(input.header)?;
-    let mut end_ms = 0;
-    let mut untimed = 0;
-    for block in input.blocks {
-        let Some(duration_ms) = block.duration_ms else {
-            untimed += 1;
-            continue;
-        };
-        track.process_chunk(&block.data, block.start_ms, duration_ms)?;
-        let end = block.start_ms.saturating_add(duration_ms);
-        end_ms = end_ms.max(u64::try_from(end).unwrap_or(0));
-    }
-    if untimed > 0 {
-        log::warn!(
-            "track {number}: skipped {untimed} blocks without a duration"
-        );
-    }
+    let end_ms = input.load(&mut track)?;
 
     let (width, height) = (format.width, format.height);
     let color_matrix = track
@@ -389,7 +405,7 @@ fn temporary_file(output: &Path) -> Result<NamedTempFile> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{fs, process::Command};
 
     use super::*;
@@ -417,7 +433,7 @@ Dialogue: 0,0:00:02.00,0:00:03.00,Default,,0,0,0,,World
 
     /// A 4 s, 320×180, 25 fps video with two ASS tracks: English, named
     /// and forced, then Japanese.
-    fn fixture(dir: &Path) -> PathBuf {
+    pub(crate) fn fixture(dir: &Path) -> PathBuf {
         let script = dir.join("script.ass");
         fs::write(&script, SCRIPT).unwrap();
         let output = dir.join("Show - 01.mkv");
